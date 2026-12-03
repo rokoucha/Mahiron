@@ -39,6 +39,9 @@ func (c *codeRecorder) Unwrap() http.ResponseWriter {
 //
 // PUT /jobs/{id}/abort
 func (s *Server) handleAbortJobRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/jobs/{id}/abort"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -137,7 +140,8 @@ func (s *Server) handleAbortJobRequest(args [1]string, argsEscaped bool, w http.
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -180,6 +184,9 @@ func (s *Server) handleAbortJobRequest(args [1]string, argsEscaped bool, w http.
 //
 // HEAD /channels/{type}/{channel}/services/{id}/stream
 func (s *Server) handleChannelsTypeChannelServicesIDStreamHeadRequest(args [3]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/services/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -293,7 +300,8 @@ func (s *Server) handleChannelsTypeChannelServicesIDStreamHeadRequest(args [3]st
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -336,6 +344,9 @@ func (s *Server) handleChannelsTypeChannelServicesIDStreamHeadRequest(args [3]st
 //
 // HEAD /channels/{type}/{channel}/stream
 func (s *Server) handleChannelsTypeChannelStreamHeadRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -445,7 +456,8 @@ func (s *Server) handleChannelsTypeChannelStreamHeadRequest(args [2]string, args
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -488,6 +500,9 @@ func (s *Server) handleChannelsTypeChannelStreamHeadRequest(args [2]string, args
 //
 // GET /version
 func (s *Server) handleCheckVersionRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/version"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -567,6 +582,7 @@ func (s *Server) handleCheckVersionRequest(args [0]string, argsEscaped bool, w h
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -610,6 +626,9 @@ func (s *Server) handleCheckVersionRequest(args [0]string, argsEscaped bool, w h
 //
 // GET /docs
 func (s *Server) handleGetApiDocumentationRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/docs"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -689,6 +708,7 @@ func (s *Server) handleGetApiDocumentationRequest(args [0]string, argsEscaped bo
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -732,6 +752,9 @@ func (s *Server) handleGetApiDocumentationRequest(args [0]string, argsEscaped bo
 //
 // GET /channels/{type}/{channel}
 func (s *Server) handleGetChannelRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -834,7 +857,8 @@ func (s *Server) handleGetChannelRequest(args [2]string, argsEscaped bool, w htt
 					In:   "path",
 				}: params.Channel,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -877,6 +901,9 @@ func (s *Server) handleGetChannelRequest(args [2]string, argsEscaped bool, w htt
 //
 // GET /channels/{type}/{channel}/stream
 func (s *Server) handleGetChannelStreamRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -987,7 +1014,8 @@ func (s *Server) handleGetChannelStreamRequest(args [2]string, argsEscaped bool,
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -1030,6 +1058,9 @@ func (s *Server) handleGetChannelStreamRequest(args [2]string, argsEscaped bool,
 //
 // GET /channels
 func (s *Server) handleGetChannelsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1136,7 +1167,8 @@ func (s *Server) handleGetChannelsRequest(args [0]string, argsEscaped bool, w ht
 					In:   "query",
 				}: params.Name,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -1179,6 +1211,9 @@ func (s *Server) handleGetChannelsRequest(args [0]string, argsEscaped bool, w ht
 //
 // GET /channels/{type}
 func (s *Server) handleGetChannelsByTypeRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1285,7 +1320,8 @@ func (s *Server) handleGetChannelsByTypeRequest(args [1]string, argsEscaped bool
 					In:   "query",
 				}: params.Name,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -1328,6 +1364,9 @@ func (s *Server) handleGetChannelsByTypeRequest(args [1]string, argsEscaped bool
 //
 // GET /events
 func (s *Server) handleGetEventsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/events"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1407,6 +1446,7 @@ func (s *Server) handleGetEventsRequest(args [0]string, argsEscaped bool, w http
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -1450,6 +1490,9 @@ func (s *Server) handleGetEventsRequest(args [0]string, argsEscaped bool, w http
 //
 // GET /events/stream
 func (s *Server) handleGetEventsStreamRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/events/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1550,7 +1593,8 @@ func (s *Server) handleGetEventsStreamRequest(args [0]string, argsEscaped bool, 
 					In:   "query",
 				}: params.Type,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -1585,6 +1629,9 @@ func (s *Server) handleGetEventsStreamRequest(args [0]string, argsEscaped bool, 
 //
 // GET /job-schedules
 func (s *Server) handleGetJobSchedulesRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/job-schedules"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1664,6 +1711,7 @@ func (s *Server) handleGetJobSchedulesRequest(args [0]string, argsEscaped bool, 
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -1707,6 +1755,9 @@ func (s *Server) handleGetJobSchedulesRequest(args [0]string, argsEscaped bool, 
 //
 // GET /jobs
 func (s *Server) handleGetJobsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/jobs"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1786,6 +1837,7 @@ func (s *Server) handleGetJobsRequest(args [0]string, argsEscaped bool, w http.R
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -1829,6 +1881,9 @@ func (s *Server) handleGetJobsRequest(args [0]string, argsEscaped bool, w http.R
 //
 // GET /log
 func (s *Server) handleGetLogRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/log"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -1908,6 +1963,7 @@ func (s *Server) handleGetLogRequest(args [0]string, argsEscaped bool, w http.Re
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -1951,6 +2007,9 @@ func (s *Server) handleGetLogRequest(args [0]string, argsEscaped bool, w http.Re
 //
 // GET /log/stream
 func (s *Server) handleGetLogStreamRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/log/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2030,6 +2089,7 @@ func (s *Server) handleGetLogStreamRequest(args [0]string, argsEscaped bool, w h
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -2073,6 +2133,9 @@ func (s *Server) handleGetLogStreamRequest(args [0]string, argsEscaped bool, w h
 //
 // GET /services/{id}/logo
 func (s *Server) handleGetLogoImageRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/logo"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2175,7 +2238,8 @@ func (s *Server) handleGetLogoImageRequest(args [1]string, argsEscaped bool, w h
 					In:   "header",
 				}: params.IfNoneMatch,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -2218,6 +2282,9 @@ func (s *Server) handleGetLogoImageRequest(args [1]string, argsEscaped bool, w h
 //
 // GET /programs/{id}
 func (s *Server) handleGetProgramRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/programs/{id}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2316,7 +2383,8 @@ func (s *Server) handleGetProgramRequest(args [1]string, argsEscaped bool, w htt
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -2359,6 +2427,9 @@ func (s *Server) handleGetProgramRequest(args [1]string, argsEscaped bool, w htt
 //
 // GET /programs/{id}/stream
 func (s *Server) handleGetProgramStreamRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/programs/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2465,7 +2536,8 @@ func (s *Server) handleGetProgramStreamRequest(args [1]string, argsEscaped bool,
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -2508,6 +2580,9 @@ func (s *Server) handleGetProgramStreamRequest(args [1]string, argsEscaped bool,
 //
 // GET /programs
 func (s *Server) handleGetProgramsRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/programs"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2622,7 +2697,8 @@ func (s *Server) handleGetProgramsRequest(args [0]string, argsEscaped bool, w ht
 					In:   "query",
 				}: params.EndAt,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -2667,6 +2743,9 @@ func (s *Server) handleGetProgramsRequest(args [0]string, argsEscaped bool, w ht
 //
 // GET /config/server
 func (s *Server) handleGetServerConfigRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/config/server"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2746,6 +2825,7 @@ func (s *Server) handleGetServerConfigRequest(args [0]string, argsEscaped bool, 
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -2789,6 +2869,9 @@ func (s *Server) handleGetServerConfigRequest(args [0]string, argsEscaped bool, 
 //
 // GET /services/{id}
 func (s *Server) handleGetServiceRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -2887,7 +2970,8 @@ func (s *Server) handleGetServiceRequest(args [1]string, argsEscaped bool, w htt
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -2930,6 +3014,9 @@ func (s *Server) handleGetServiceRequest(args [1]string, argsEscaped bool, w htt
 //
 // GET /channels/{type}/{channel}/services/{id}
 func (s *Server) handleGetServiceByChannelRequest(args [3]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/services/{id}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3036,7 +3123,8 @@ func (s *Server) handleGetServiceByChannelRequest(args [3]string, argsEscaped bo
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3085,6 +3173,9 @@ func (s *Server) handleGetServiceByChannelRequest(args [3]string, argsEscaped bo
 //
 // GET /services/{id}/data-broadcast/bml/events
 func (s *Server) handleGetServiceDataBroadcastEventsRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/data-broadcast/bml/events"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3189,7 +3280,8 @@ func (s *Server) handleGetServiceDataBroadcastEventsRequest(args [1]string, args
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3224,6 +3316,9 @@ func (s *Server) handleGetServiceDataBroadcastEventsRequest(args [1]string, args
 //
 // GET /services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}/raw
 func (s *Server) handleGetServiceDataBroadcastModuleRawRequest(args [5]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}/raw"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3340,7 +3435,8 @@ func (s *Server) handleGetServiceDataBroadcastModuleRawRequest(args [5]string, a
 					In:   "header",
 				}: params.IfNoneMatch,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3375,6 +3471,9 @@ func (s *Server) handleGetServiceDataBroadcastModuleRawRequest(args [5]string, a
 //
 // GET /services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}/resources/{resourceId}
 func (s *Server) handleGetServiceDataBroadcastModuleResourceRequest(args [6]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}/resources/{resourceId}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3495,7 +3594,8 @@ func (s *Server) handleGetServiceDataBroadcastModuleResourceRequest(args [6]stri
 					In:   "header",
 				}: params.IfNoneMatch,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3534,6 +3634,9 @@ func (s *Server) handleGetServiceDataBroadcastModuleResourceRequest(args [6]stri
 //
 // GET /services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}
 func (s *Server) handleGetServiceDataBroadcastModuleVersionRequest(args [5]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/data-broadcast/bml/components/{componentTag}/carousels/{downloadId}/modules/{moduleId}/versions/{moduleVersion}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3650,7 +3753,8 @@ func (s *Server) handleGetServiceDataBroadcastModuleVersionRequest(args [5]strin
 					In:   "header",
 				}: params.IfNoneMatch,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3695,6 +3799,9 @@ func (s *Server) handleGetServiceDataBroadcastModuleVersionRequest(args [5]strin
 //
 // GET /services/{id}/data-broadcast/bml/state
 func (s *Server) handleGetServiceDataBroadcastStateRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/data-broadcast/bml/state"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3795,7 +3902,8 @@ func (s *Server) handleGetServiceDataBroadcastStateRequest(args [1]string, argsE
 					In:   "query",
 				}: params.AllowCache,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3830,6 +3938,9 @@ func (s *Server) handleGetServiceDataBroadcastStateRequest(args [1]string, argsE
 //
 // GET /services/{id}/programs
 func (s *Server) handleGetServiceProgramsRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/programs"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -3928,7 +4039,8 @@ func (s *Server) handleGetServiceProgramsRequest(args [1]string, argsEscaped boo
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -3971,6 +4083,9 @@ func (s *Server) handleGetServiceProgramsRequest(args [1]string, argsEscaped boo
 //
 // GET /services/{id}/stream
 func (s *Server) handleGetServiceStreamRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4077,7 +4192,8 @@ func (s *Server) handleGetServiceStreamRequest(args [1]string, argsEscaped bool,
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4120,6 +4236,9 @@ func (s *Server) handleGetServiceStreamRequest(args [1]string, argsEscaped bool,
 //
 // GET /channels/{type}/{channel}/services/{id}/stream
 func (s *Server) handleGetServiceStreamByChannelRequest(args [3]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/services/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4234,7 +4353,8 @@ func (s *Server) handleGetServiceStreamByChannelRequest(args [3]string, argsEsca
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4277,6 +4397,9 @@ func (s *Server) handleGetServiceStreamByChannelRequest(args [3]string, argsEsca
 //
 // GET /services
 func (s *Server) handleGetServicesRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4395,7 +4518,8 @@ func (s *Server) handleGetServicesRequest(args [0]string, argsEscaped bool, w ht
 					In:   "query",
 				}: params.ChannelChannel,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4438,6 +4562,9 @@ func (s *Server) handleGetServicesRequest(args [0]string, argsEscaped bool, w ht
 //
 // GET /channels/{type}/{channel}/services
 func (s *Server) handleGetServicesByChannelRequest(args [2]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/channels/{type}/{channel}/services"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4540,7 +4667,8 @@ func (s *Server) handleGetServicesByChannelRequest(args [2]string, argsEscaped b
 					In:   "path",
 				}: params.Channel,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4585,6 +4713,9 @@ func (s *Server) handleGetServicesByChannelRequest(args [2]string, argsEscaped b
 //
 // GET /status
 func (s *Server) handleGetStatusRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/status"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4664,6 +4795,7 @@ func (s *Server) handleGetStatusRequest(args [0]string, argsEscaped bool, w http
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -4707,6 +4839,9 @@ func (s *Server) handleGetStatusRequest(args [0]string, argsEscaped bool, w http
 //
 // GET /tuners/{index}
 func (s *Server) handleGetTunerRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/tuners/{index}"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4805,7 +4940,8 @@ func (s *Server) handleGetTunerRequest(args [1]string, argsEscaped bool, w http.
 					In:   "path",
 				}: params.Index,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4850,6 +4986,9 @@ func (s *Server) handleGetTunerRequest(args [1]string, argsEscaped bool, w http.
 //
 // GET /tuners/{index}/process
 func (s *Server) handleGetTunerProcessRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/tuners/{index}/process"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -4948,7 +5087,8 @@ func (s *Server) handleGetTunerProcessRequest(args [1]string, argsEscaped bool, 
 					In:   "path",
 				}: params.Index,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -4991,6 +5131,9 @@ func (s *Server) handleGetTunerProcessRequest(args [1]string, argsEscaped bool, 
 //
 // GET /tuners
 func (s *Server) handleGetTunersRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/tuners"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5089,7 +5232,8 @@ func (s *Server) handleGetTunersRequest(args [0]string, argsEscaped bool, w http
 					In:   "query",
 				}: params.IncludeRemote,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -5134,6 +5278,9 @@ func (s *Server) handleGetTunersRequest(args [0]string, argsEscaped bool, w http
 //
 // GET /iptv/discover.json
 func (s *Server) handleIptvDiscoverJSONGetRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/iptv/discover.json"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5212,6 +5359,7 @@ func (s *Server) handleIptvDiscoverJSONGetRequest(args [0]string, argsEscaped bo
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -5257,6 +5405,9 @@ func (s *Server) handleIptvDiscoverJSONGetRequest(args [0]string, argsEscaped bo
 //
 // GET /iptv/lineup.json
 func (s *Server) handleIptvLineupJSONGetRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/iptv/lineup.json"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5335,6 +5486,7 @@ func (s *Server) handleIptvLineupJSONGetRequest(args [0]string, argsEscaped bool
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -5380,6 +5532,9 @@ func (s *Server) handleIptvLineupJSONGetRequest(args [0]string, argsEscaped bool
 //
 // GET /iptv/lineup_status.json
 func (s *Server) handleIptvLineupStatusJSONGetRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/iptv/lineup_status.json"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5458,6 +5613,7 @@ func (s *Server) handleIptvLineupStatusJSONGetRequest(args [0]string, argsEscape
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -5503,6 +5659,9 @@ func (s *Server) handleIptvLineupStatusJSONGetRequest(args [0]string, argsEscape
 //
 // GET /iptv/playlist
 func (s *Server) handleIptvPlaylistGetRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/iptv/playlist"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5581,6 +5740,7 @@ func (s *Server) handleIptvPlaylistGetRequest(args [0]string, argsEscaped bool, 
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -5626,6 +5786,9 @@ func (s *Server) handleIptvPlaylistGetRequest(args [0]string, argsEscaped bool, 
 //
 // GET /iptv/xmltv
 func (s *Server) handleIptvXmltvGetRequest(args [0]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/iptv/xmltv"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5704,6 +5867,7 @@ func (s *Server) handleIptvXmltvGetRequest(args [0]string, argsEscaped bool, w h
 			Body:             nil,
 			RawBody:          rawBody,
 			Params:           middleware.Parameters{},
+			ParamsStruct:     nil,
 			Raw:              r,
 		}
 
@@ -5749,6 +5913,9 @@ func (s *Server) handleIptvXmltvGetRequest(args [0]string, argsEscaped bool, w h
 //
 // DELETE /tuners/{index}/process
 func (s *Server) handleKillTunerProcessRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/tuners/{index}/process"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5847,7 +6014,8 @@ func (s *Server) handleKillTunerProcessRequest(args [1]string, argsEscaped bool,
 					In:   "path",
 				}: params.Index,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -5890,6 +6058,9 @@ func (s *Server) handleKillTunerProcessRequest(args [1]string, argsEscaped bool,
 //
 // HEAD /programs/{id}/stream
 func (s *Server) handleProgramsIDStreamHeadRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/programs/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -5995,7 +6166,8 @@ func (s *Server) handleProgramsIDStreamHeadRequest(args [1]string, argsEscaped b
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -6040,6 +6212,9 @@ func (s *Server) handleProgramsIDStreamHeadRequest(args [1]string, argsEscaped b
 //
 // PUT /jobs/{id}/rerun
 func (s *Server) handleRerunJobRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/jobs/{id}/rerun"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -6138,7 +6313,8 @@ func (s *Server) handleRerunJobRequest(args [1]string, argsEscaped bool, w http.
 					In:   "path",
 				}: params.ID,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -6183,6 +6359,9 @@ func (s *Server) handleRerunJobRequest(args [1]string, argsEscaped bool, w http.
 //
 // PUT /job-schedules/{key}/run
 func (s *Server) handleRunJobScheduleRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/job-schedules/{key}/run"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -6281,7 +6460,8 @@ func (s *Server) handleRunJobScheduleRequest(args [1]string, argsEscaped bool, w
 					In:   "path",
 				}: params.Key,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
@@ -6324,6 +6504,9 @@ func (s *Server) handleRunJobScheduleRequest(args [1]string, argsEscaped bool, w
 //
 // HEAD /services/{id}/stream
 func (s *Server) handleServicesIDStreamHeadRequest(args [1]string, argsEscaped bool, w http.ResponseWriter, r *http.Request) {
+	// Set the matched route, so that instrumentation like otelhttp can use it
+	// as http.route.
+	r.Pattern = "/services/{id}/stream"
 	statusWriter := &codeRecorder{ResponseWriter: w}
 	w = statusWriter
 	otelAttrs := []attribute.KeyValue{
@@ -6429,7 +6612,8 @@ func (s *Server) handleServicesIDStreamHeadRequest(args [1]string, argsEscaped b
 					In:   "query",
 				}: params.Decode,
 			},
-			Raw: r,
+			ParamsStruct: params,
+			Raw:          r,
 		}
 
 		type (
