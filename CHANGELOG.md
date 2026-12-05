@@ -1,5 +1,13 @@
 # Changelog
 
+## [v5.3.5](https://github.com/rokoucha/Mahiron/compare/v5.3.4...v5.3.5) - 2026-12-05
+
+- Update dependency eslint to v10.16.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/315
+- Update module modernc.org/sqlite to v1.64.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/318
+- Update module github.com/ogen-go/ogen to v1.26.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/317
+- Update dependency @vitejs/plugin-react to v6.3.1 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/319
+- Update actions/setup-node action to v7.2.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/320
+
 ## [v5.3.4](https://github.com/rokoucha/Mahiron/compare/v5.3.3...v5.3.4) - 2026-11-29
 
 - Update dependency eslint to v10.15.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/300
