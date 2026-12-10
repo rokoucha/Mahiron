@@ -393,3 +393,82 @@ func TestTunerUserContextIncludesRequestMetadata(t *testing.T) {
 		t.Fatalf("stream options = %+v", tracked)
 	}
 }
+
+func TestSetTunerUserPriorityChangesOpenStream(t *testing.T) {
+	no := false
+	channels := config.ChannelsConfig{{Name: "Test", Type: "GR", Channel: "27", IsDisabled: &no}}
+	database, err := db.OpenInMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	tunerManager := tuner.NewManager(&tuner.ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "first", Types: []string{"GR"}, Command: "sleep 10"},
+	}})
+	handler := NewHandler(HandlerConfig{
+		TunerManager:   tunerManager,
+		ServiceManager: service.NewManager(service.NewSQLiteStore(database), channels),
+		StreamManager: stream.NewManager(stream.ManagerConfig{
+			Channels: channels, TunerManager: tunerManager,
+		}),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	res, err := handler.GetChannelStream(ctx, apigen.GetChannelStreamParams{
+		Type: "GR", Channel: "27", XMirakurunPriority: apigen.NewOptInt(-1),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := res.(*apigen.GetChannelStreamOKHeaders)
+	userID, _ := response.XMirakurunTunerUserID.Get()
+
+	// The ID is usable as soon as the response headers are returned.
+	set := func(id string, priority int) apigen.SetTunerUserPriorityRes {
+		t.Helper()
+		res, err := handler.SetTunerUserPriority(context.Background(), &apigen.TunerUserPriority{Priority: priority}, apigen.SetTunerUserPriorityParams{UserId: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := set(userID, 0); !isNoContent(res) {
+		t.Fatalf("set priority response = %#v, want 204", res)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		status, _ := tunerManager.Status(0)
+		if len(status.Users) == 1 && status.Users[0].Priority == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("tracked users = %+v, want priority 0", status.Users)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if res := set("unknown", 0); !isNotFound(res) {
+		t.Fatalf("unknown user response = %#v, want 404", res)
+	}
+
+	cancel()
+	if closer, ok := response.Response.Data.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for !isNotFound(set(userID, 1)) {
+		if time.Now().After(deadline) {
+			t.Fatal("finished stream's user can still be changed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func isNoContent(res apigen.SetTunerUserPriorityRes) bool {
+	_, ok := res.(*apigen.SetTunerUserPriorityNoContent)
+	return ok
+}
+
+func isNotFound(res apigen.SetTunerUserPriorityRes) bool {
+	errRes, ok := res.(*apigen.ErrorStatusCode)
+	return ok && errRes.StatusCode == http.StatusNotFound
+}

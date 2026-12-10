@@ -2,20 +2,34 @@ package source
 
 import (
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/21S1298001/mahiron/internal/config"
 	"github.com/21S1298001/mahiron/internal/tuner"
 )
 
+const (
+	upstreamPriorityTimeout  = 5 * time.Second
+	upstreamPriorityRetryMin = time.Second
+	upstreamPriorityRetryMax = time.Minute
+)
+
+// remoteInput serves a channel from a remote server. Its upstream connections
+// are shared by every local user of the session, so each one carries the
+// highest priority among those users, not the priority of whoever opened it.
 type remoteInput struct {
-	channel config.ChannelConfig
-	client  RemoteClient
-	mu      sync.Mutex
-	remote  string
-	users   map[string]trackedUser
+	channel   config.ChannelConfig
+	client    RemoteClient
+	mu        sync.Mutex
+	remote    string
+	registry  *tuner.UserRegistry
+	users     map[string]trackedUser
+	upstreams map[*upstreamConn]struct{}
 }
 
 type trackedUser struct {
@@ -23,11 +37,48 @@ type trackedUser struct {
 	refs int
 }
 
-func newRemoteInput(client RemoteClient, channel config.ChannelConfig, remoteName string) *remoteInput {
-	return &remoteInput{client: client, channel: channel, remote: remoteName, users: map[string]trackedUser{}}
+// upstreamConn is one open upstream stream. Only its own goroutine sends
+// priority updates, so they reach the upstream in order.
+type upstreamConn struct {
+	wake chan struct{}
+}
+
+func newRemoteInput(client RemoteClient, channel config.ChannelConfig, remoteName string, registry *tuner.UserRegistry) *remoteInput {
+	return &remoteInput{
+		client: client, channel: channel, remote: remoteName, registry: registry,
+		users: map[string]trackedUser{}, upstreams: map[*upstreamConn]struct{}{},
+	}
 }
 
 func (i *remoteInput) Subscribe(ctx context.Context, variant StreamVariant, dst io.Writer) error {
+	// The shared ingest keeps the context of the subscriber that started it;
+	// open the upstream with the session's priority instead.
+	if user, ok := tuner.UserFromContext(ctx); ok {
+		user.Priority = i.priority(user.Priority)
+		ctx = tuner.WithUser(ctx, user)
+	}
+	conn := &upstreamConn{wake: make(chan struct{}, 1)}
+	i.mu.Lock()
+	i.upstreams[conn] = struct{}{}
+	i.mu.Unlock()
+	defer func() {
+		i.mu.Lock()
+		delete(i.upstreams, conn)
+		i.mu.Unlock()
+	}()
+
+	connCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var once sync.Once
+	ctx = WithUpstreamUserReporter(connCtx, func(user UpstreamUser) {
+		once.Do(func() {
+			initial := 0
+			if user, ok := tuner.UserFromContext(connCtx); ok {
+				initial = user.Priority
+			}
+			go i.followPriority(connCtx, conn, user, initial)
+		})
+	})
 	return i.client.ChannelStream(ctx, i.channel.Type, i.channel.Channel, variant == StreamDecoded, dst)
 }
 
@@ -42,6 +93,7 @@ func (i *remoteInput) WithUser(ctx context.Context, run func(context.Context) er
 	tracked := i.users[user.ID]
 	tracked.user, tracked.refs = user, tracked.refs+1
 	i.users[user.ID] = tracked
+	i.wakeUpstreamsLocked()
 	i.mu.Unlock()
 	defer func() {
 		i.mu.Lock()
@@ -52,9 +104,86 @@ func (i *remoteInput) WithUser(ctx context.Context, run func(context.Context) er
 			tracked.refs--
 			i.users[user.ID] = tracked
 		}
+		i.wakeUpstreamsLocked()
 		i.mu.Unlock()
 	}()
 	return run(ctx)
+}
+
+// followPriority keeps one upstream connection's tuner user at the session's
+// priority until the connection ends or the upstream cannot follow.
+func (i *remoteInput) followPriority(ctx context.Context, conn *upstreamConn, user UpstreamUser, sent int) {
+	setter, ok := i.client.(UpstreamPrioritySetter)
+	if !ok {
+		return
+	}
+	stopWatch := i.registry.Watch(conn.signal)
+	defer stopWatch()
+	retry := time.NewTimer(0)
+	retry.Stop()
+	defer retry.Stop()
+	backoff := upstreamPriorityRetryMin
+	conn.signal()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-conn.wake:
+		case <-retry.C:
+		}
+		want := i.priority(sent)
+		if want == sent {
+			continue
+		}
+		setCtx, cancel := context.WithTimeout(ctx, upstreamPriorityTimeout)
+		err := setter.SetUpstreamUserPriority(setCtx, user, want)
+		cancel()
+		switch {
+		case err == nil:
+			slog.Debug("remote tuner user priority changed", "remote", i.remote, "upstreamUserId", user.ID, "priority", want)
+			sent = want
+			backoff = upstreamPriorityRetryMin
+			retry.Stop()
+		case errors.Is(err, ErrUpstreamPriorityUnsupported):
+			slog.Debug("remote cannot change tuner user priority", "remote", i.remote, "server", user.Server, "upstreamUserId", user.ID)
+			return
+		case ctx.Err() != nil:
+			return
+		default:
+			slog.Warn("failed to change remote tuner user priority", "remote", i.remote, "upstreamUserId", user.ID, "priority", want, "retryIn", backoff, "err", err)
+			// Retry on our own: nothing else may change before the stream ends.
+			retry.Reset(backoff)
+			backoff = min(backoff*2, upstreamPriorityRetryMax)
+		}
+	}
+}
+
+func (c *upstreamConn) signal() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (i *remoteInput) wakeUpstreamsLocked() {
+	for conn := range i.upstreams {
+		conn.signal()
+	}
+}
+
+// priority is the highest current priority among the session's users, or
+// fallback while none is attached.
+func (i *remoteInput) priority(fallback int) int {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	priority, found := fallback, false
+	for _, tracked := range i.users {
+		value := i.registry.Resolve(tracked.user).Priority
+		if !found || value > priority {
+			priority, found = value, true
+		}
+	}
+	return priority
 }
 
 func (i *remoteInput) RemoteName() string { return i.remote }
@@ -69,7 +198,7 @@ func (i *remoteInput) Users() []tuner.User {
 	defer i.mu.Unlock()
 	users := make([]tuner.User, 0, len(i.users))
 	for _, tracked := range i.users {
-		users = append(users, tracked.user)
+		users = append(users, i.registry.Resolve(tracked.user))
 	}
 	sort.Slice(users, func(a, b int) bool { return users[a].ID < users[b].ID })
 	return users

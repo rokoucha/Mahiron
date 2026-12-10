@@ -23,9 +23,11 @@ func (h *Handler) GetServiceStream(ctx context.Context, params apigen.GetService
 	serviceID := service.Key.ServiceID
 	networkID := service.Key.NetworkID
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
+	release := h.registerTunerUser(ctx)
 
 	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId)
 	if err != nil {
+		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
 			return &apigen.GetServiceStreamNotFound{}, nil
 		}
@@ -37,6 +39,7 @@ func (h *Handler) GetServiceStream(ctx context.Context, params apigen.GetService
 
 	fo, fi := io.Pipe()
 	go func() {
+		defer release()
 		defer func() { _ = fi.Close() }()
 		slog.Info("stream request started", "type", service.ChannelType, "channel", service.ChannelId, "kind", "service", "networkId", networkID, "serviceId", serviceID, "decode", decode, "userId", userID)
 		if err := session.ServiceStream(ctx, service.Key.ServiceID, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) {

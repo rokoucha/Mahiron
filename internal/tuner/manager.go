@@ -32,6 +32,7 @@ type Manager struct {
 	nextByType map[string]int
 	changed    chan struct{}
 	events     eventPublisher
+	users      *UserRegistry
 }
 
 type ManagerConfig struct {
@@ -56,10 +57,14 @@ func NewManager(cfg *ManagerConfig) *Manager {
 		nextByType: make(map[string]int),
 		changed:    make(chan struct{}),
 		events:     cfg.EventHub,
+		users:      NewUserRegistry(),
 	}
 }
 
 func (tm *Manager) Shutdown(context.Context) error { return nil }
+
+// UserRegistry returns the registry holding client users' current priority.
+func (tm *Manager) UserRegistry() *UserRegistry { return tm.users }
 
 func (tm *Manager) GetTuner(name string) *Tuner {
 	for _, item := range tm.tuners {
@@ -89,9 +94,10 @@ func (tm *Manager) NewDeviceByType(channelType string, channel *config.ChannelCo
 // CheckAvailable reports whether AcquireDevice could select a tuner of the
 // requested type without reserving or starting one.
 func (tm *Manager) CheckAvailable(ctx context.Context, channelType string) error {
-	requestPriority := priorityFromContext(ctx)
+	request, _ := UserFromContext(ctx)
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
+	requestPriority := tm.users.Resolve(request).Priority
 	found, usable := false, false
 	for _, item := range tm.tuners {
 		if item.IsDisabled() || !slices.Contains(item.Groups(), channelType) {
@@ -143,11 +149,11 @@ func (tm *Manager) AcquireDevice(ctx context.Context, channelType string, reques
 		observability.EndSpan(span, err)
 	}()
 
-	request, _ := UserFromContext(ctx)
-	requestPriority := request.Priority
+	contextUser, _ := UserFromContext(ctx)
 	for {
 		tm.mu.Lock()
 		agentChanged := tm.agents.Changed()
+		request := tm.users.Resolve(contextUser)
 		attempt := tm.tryAcquireLocked(channelType, request, requestedChannel, tunedChannel)
 		tm.mu.Unlock()
 
@@ -168,7 +174,7 @@ func (tm *Manager) AcquireDevice(ctx context.Context, channelType string, reques
 				"name", attempt.grab.tunerName,
 				"type", channelType,
 				"channel", channelID(requestedChannel),
-				"priority", requestPriority,
+				"priority", request.Priority,
 				"victimPriority", attempt.grab.priority,
 			)
 			if err := attempt.grab.device.Stop(ctx); err != nil {
@@ -227,13 +233,6 @@ type grabCandidate struct {
 	device    Device
 	tunerName string
 	priority  int
-}
-
-func priorityFromContext(ctx context.Context) int {
-	if user, ok := UserFromContext(ctx); ok {
-		return user.Priority
-	}
-	return 0
 }
 
 func (tm *Manager) tryAcquireLocked(channelType string, request User, requestedChannel, tunedChannel *config.ChannelConfig) acquireAttempt {

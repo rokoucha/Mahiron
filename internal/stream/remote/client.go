@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/21S1298001/mahiron/internal/mirakurun"
 	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/observability"
+	"github.com/21S1298001/mahiron/internal/stream/source"
 	"github.com/21S1298001/mahiron/internal/tuner"
 	apigen "github.com/21S1298001/mahiron/internal/web/api/gen"
 )
@@ -389,9 +391,44 @@ func (c *Client) stream(ctx context.Context, operation string, decode bool, dst 
 	}
 	if userID := resp.Header.Get(xMirakurunTunerUserID); userID != "" {
 		slog.Debug("remote stream acquired tuner user", "remote", c.baseURL, "userId", userID)
+		source.ReportUpstreamUser(ctx, source.UpstreamUser{ID: userID, Server: resp.Header.Get("Server")})
 	}
 	_, err = io.Copy(dst, resp.Body)
 	return err
+}
+
+// SetUpstreamUserPriority changes the priority of an upstream stream's tuner
+// user. Only Mahiron has the API; for other servers, and once the upstream no
+// longer knows the user, it returns source.ErrUpstreamPriorityUnsupported.
+func (c *Client) SetUpstreamUserPriority(ctx context.Context, user source.UpstreamUser, priority int) error {
+	if !strings.HasPrefix(user.Server, "Mahiron/") {
+		return source.ErrUpstreamPriorityUnsupported
+	}
+	req, err := c.newRequest(ctx, http.MethodPut, "tuners", "users", user.ID, "priority")
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(map[string]int{"priority": priority})
+	if err != nil {
+		return err
+	}
+	req.Body = io.NopCloser(bytes.NewReader(body))
+	req.ContentLength = int64(len(body))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNoContent, http.StatusOK:
+		return nil
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		// An older Mahiron without the route answers like a finished stream.
+		return source.ErrUpstreamPriorityUnsupported
+	default:
+		return fmt.Errorf("remote API status: %s", resp.Status)
+	}
 }
 
 func remoteStatusError(statusCode int, status string) error {

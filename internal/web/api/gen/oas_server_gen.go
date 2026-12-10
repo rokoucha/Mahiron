@@ -193,6 +193,15 @@ type Handler interface {
 	//
 	// HEAD /services/{id}/stream
 	ServicesIDStreamHead(ctx context.Context, params ServicesIDStreamHeadParams) (ServicesIDStreamHeadRes, error)
+	// SetTunerUserPriority implements setTunerUserPriority operation.
+	//
+	// Changes the priority given by X-Mirakurun-Priority while the stream identified by
+	// X-Mirakurun-Tuner-User-Id is open, without reopening it. Tuners the user is attached to compare
+	// against the new priority in later tuner grabs. For a stream served by a remote Mahiron the change is
+	// forwarded upstream; other remote servers keep the priority the stream was opened with.
+	//
+	// PUT /tuners/users/{userId}/priority
+	SetTunerUserPriority(ctx context.Context, req *TunerUserPriority, params SetTunerUserPriorityParams) (SetTunerUserPriorityRes, error)
 }
 
 // RawHandler handles raw response operations described by OpenAPI v3 specification.

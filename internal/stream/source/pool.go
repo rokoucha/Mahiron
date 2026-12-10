@@ -138,6 +138,7 @@ func (p *Pool) Acquire(ctx context.Context, channelType, channel string, wait bo
 	)
 	defer func() { observability.EndSpan(span, err) }()
 
+	ctx = p.withCurrentPriority(ctx)
 	channelConfig := p.findChannel(channelType, channel)
 	if channelConfig == nil {
 		return nil, ErrChannelNotFound
@@ -156,6 +157,7 @@ func (p *Pool) Acquire(ctx context.Context, channelType, channel string, wait bo
 // CheckAvailable verifies that at least one route can currently be acquired
 // without reserving a tuner or creating a stream source.
 func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) error {
+	ctx = p.withCurrentPriority(ctx)
 	channelConfig := p.findChannel(channelType, channel)
 	if channelConfig == nil {
 		return ErrChannelNotFound
@@ -222,7 +224,7 @@ func (p *Pool) remoteLease(channelType, channel string, selected routeSelection)
 		return nil, tuner.ErrTunerNotFound
 	}
 	slog.Debug("selected remote stream route", "type", channelType, "channel", channel, "routeType", selected.route.Type, "remote", selected.route.Remote)
-	return NewRemoteInputHandle(client, config.ChannelConfig{Type: channelType, Channel: channel}, selected.channel, selected.route.Remote, selected.route.Type), nil
+	return newRemoteInputHandle(client, config.ChannelConfig{Type: channelType, Channel: channel}, selected.channel, selected.route.Remote, selected.route.Type, p.userRegistry()), nil
 }
 
 // IsTLVChannel reports whether the channel carries ISDB-S3 (MMT/TLV).
@@ -284,8 +286,12 @@ type remoteInputHandle struct {
 }
 
 func NewRemoteInputHandle(client RemoteClient, channel, routeChannel config.ChannelConfig, remoteName, routeType string) InputHandle {
+	return newRemoteInputHandle(client, channel, routeChannel, remoteName, routeType, nil)
+}
+
+func newRemoteInputHandle(client RemoteClient, channel, routeChannel config.ChannelConfig, remoteName, routeType string, registry *tuner.UserRegistry) InputHandle {
 	return &remoteInputHandle{inputHandle: inputHandle{
-		input: newRemoteInput(client, routeChannel, remoteName),
+		input: newRemoteInput(client, routeChannel, remoteName, registry),
 		metadata: InputMetadata{
 			PublicChannel: channel,
 			Remote:        remoteName,
@@ -293,6 +299,26 @@ func NewRemoteInputHandle(client RemoteClient, channel, routeChannel config.Chan
 		},
 		routeType: routeType, sourceLabel: "remote",
 	}}
+}
+
+// userRegistry returns the tuner manager's registry of client users, so
+// remote inputs follow priorities changed through the API.
+func (p *Pool) userRegistry() *tuner.UserRegistry {
+	if provider, ok := p.tunerManager.(interface{ UserRegistry() *tuner.UserRegistry }); ok {
+		return provider.UserRegistry()
+	}
+	return nil
+}
+
+// withCurrentPriority replaces the context user's priority with the one in
+// the registry, so remote route checks compare the priority changed through
+// the API rather than the one the request was opened with.
+func (p *Pool) withCurrentPriority(ctx context.Context) context.Context {
+	user, ok := tuner.UserFromContext(ctx)
+	if !ok {
+		return ctx
+	}
+	return tuner.WithUser(ctx, p.userRegistry().Resolve(user))
 }
 
 func (p *Pool) findChannel(channelType, channel string) *config.ChannelConfig {

@@ -44,6 +44,8 @@ func (h *Handler) GetServiceDataBroadcastEvents(ctx context.Context, params apig
 	serviceID := service.Key.ServiceID
 	networkID := service.Key.NetworkID
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
+	release := h.registerTunerUser(ctx)
+	defer release()
 	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId)
 	if err != nil {
 		if errors.Is(err, stream.ErrChannelNotFound) {

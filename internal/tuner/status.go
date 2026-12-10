@@ -113,6 +113,7 @@ type tunerRuntime struct {
 	fault               bool
 	reservationPriority int
 	reservationUserID   string
+	reservationAttached bool
 	device              Device
 	requested           *config.ChannelConfig
 	tuned               *config.ChannelConfig
@@ -131,7 +132,7 @@ type tunerStatusUpdate struct {
 // tuner to a grab the reserving request would have prevented.
 func (r *tunerRuntime) effectivePriority() int {
 	priority, found := 0, false
-	if r.reservationUserID != "" || len(r.users) == 0 {
+	if r.reservationUserID != "" && !r.reservationAttached || len(r.users) == 0 {
 		priority, found = r.reservationPriority, true
 	}
 	for _, tracked := range r.users {
@@ -150,6 +151,7 @@ func (r *tunerRuntime) resetReservation() bool {
 	r.fault = false
 	r.reservationPriority = 0
 	r.reservationUserID = ""
+	r.reservationAttached = false
 	r.device = nil
 	r.requested = nil
 	r.tuned = nil
@@ -254,10 +256,11 @@ func (tm *Manager) addUser(item *Tuner, user User) {
 		return
 	}
 	tm.mu.Lock()
+	user = tm.users.Resolve(user)
 	runtime := tm.runtime[item]
 	before := runtime.effectivePriority()
 	if user.ID == runtime.reservationUserID {
-		runtime.reservationUserID = ""
+		runtime.reservationAttached = true
 	}
 	if tracked := runtime.users[user.ID]; tracked != nil {
 		tracked.refs++
@@ -338,6 +341,42 @@ func (tm *Manager) notifyIfPriorityDroppedLocked(runtime *tunerRuntime, before i
 	if runtime.inUse && runtime.effectivePriority() < before {
 		tm.notifyChangedLocked()
 	}
+}
+
+// SetUserPriority changes the priority of a registered client user. Tuners
+// the user is attached to compare against the new priority from now on, and
+// the user keeps it if it attaches to another tuner later.
+func (tm *Manager) SetUserPriority(id string, priority int) error {
+	var updates []tunerStatusUpdate
+	tm.mu.Lock()
+	if !tm.users.setPriority(id, priority) {
+		tm.mu.Unlock()
+		return ErrUserNotFound
+	}
+	for _, item := range tm.tuners {
+		runtime := tm.runtime[item]
+		tracked := runtime.users[id]
+		reserving := runtime.inUse && runtime.reservationUserID == id
+		if tracked == nil && !reserving {
+			continue
+		}
+		before := runtime.effectivePriority()
+		if tracked != nil {
+			tracked.user.Priority = priority
+		}
+		if reserving {
+			runtime.reservationPriority = priority
+		}
+		tm.notifyIfPriorityDroppedLocked(runtime, before)
+		updates = append(updates, tm.statusUpdateLocked(item))
+	}
+	tm.mu.Unlock()
+	slog.Info("tuner user priority changed", "userId", id, "priority", priority)
+	for _, update := range updates {
+		tm.publishTunerStatusUpdate(eventTypeUpdate, update)
+	}
+	tm.users.notifyWatchers()
+	return nil
 }
 
 func (tm *Manager) SeedEventLog() {

@@ -971,3 +971,60 @@ func (u *recordingProgramUpdater) RemovePrograms(_ context.Context, ids []int64)
 	u.removed = append(u.removed, ids...)
 	return nil
 }
+
+func TestRemoteStreamReportsUpstreamUser(t *testing.T) {
+	client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"})
+	client.httpClient = &http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		resp := streamtest.StringResponse(http.StatusOK, "ts")
+		resp.Header.Set(xMirakurunTunerUserID, "up-1")
+		resp.Header.Set("Server", "Mahiron/5.0.0")
+		return resp, nil
+	})}
+
+	var got source.UpstreamUser
+	ctx := source.WithUpstreamUserReporter(context.Background(), func(user source.UpstreamUser) { got = user })
+	if err := client.ChannelStream(ctx, "GR", "27", false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got != (source.UpstreamUser{ID: "up-1", Server: "Mahiron/5.0.0"}) {
+		t.Fatalf("reported upstream user = %+v", got)
+	}
+}
+
+func TestRemoteClientSetUpstreamUserPriority(t *testing.T) {
+	var method, path, contentType, body string
+	status := http.StatusNoContent
+	client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"})
+	client.httpClient = &http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		method, path, contentType = r.Method, r.URL.Path, r.Header.Get("Content-Type")
+		data, _ := io.ReadAll(r.Body)
+		body = string(data)
+		return streamtest.StringResponse(status, ""), nil
+	})}
+	mahiron := source.UpstreamUser{ID: "up-1", Server: "Mahiron/5.0.0"}
+
+	if err := client.SetUpstreamUserPriority(context.Background(), mahiron, 2); err != nil {
+		t.Fatal(err)
+	}
+	if method != http.MethodPut || path != "/api/tuners/users/up-1/priority" || contentType != "application/json" || body != `{"priority":2}` {
+		t.Fatalf("request = %s %s (%s) %s", method, path, contentType, body)
+	}
+
+	for _, status = range []int{http.StatusNotFound, http.StatusMethodNotAllowed} {
+		if err := client.SetUpstreamUserPriority(context.Background(), mahiron, 2); !errors.Is(err, source.ErrUpstreamPriorityUnsupported) {
+			t.Fatalf("status %d error = %v, want ErrUpstreamPriorityUnsupported", status, err)
+		}
+	}
+	status = http.StatusInternalServerError
+	if err := client.SetUpstreamUserPriority(context.Background(), mahiron, 2); err == nil || errors.Is(err, source.ErrUpstreamPriorityUnsupported) {
+		t.Fatalf("status 500 error = %v, want a retryable error", err)
+	}
+
+	method = ""
+	for _, server := range []string{"Mirakurun/3.9.0", "mirakc/4.0.0", ""} {
+		err := client.SetUpstreamUserPriority(context.Background(), source.UpstreamUser{ID: "up-1", Server: server}, 2)
+		if !errors.Is(err, source.ErrUpstreamPriorityUnsupported) || method != "" {
+			t.Fatalf("server %q error = %v, request %q", server, err, method)
+		}
+	}
+}

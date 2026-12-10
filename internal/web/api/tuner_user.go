@@ -29,6 +29,21 @@ func tunerUserContext(ctx context.Context, priority apigen.OptInt, decode bool, 
 	return tuner.WithUser(ctx, user), id
 }
 
+// registerTunerUser lets the stream's priority be changed through
+// SetTunerUserPriority until the returned release is called. Register before
+// returning X-Mirakurun-Tuner-User-Id, and release when the stream ends.
+func (h *Handler) registerTunerUser(ctx context.Context) func() {
+	registry, ok := h.tunerManager.(interface{ UserRegistry() *tuner.UserRegistry })
+	if !ok {
+		return func() {}
+	}
+	user, ok := tuner.UserFromContext(ctx)
+	if !ok {
+		return func() {}
+	}
+	return registry.UserRegistry().Register(user)
+}
+
 func userAgentWithAddress(addr, agent string) string {
 	return strings.Join(nonEmpty(remoteAddress(addr), agent), " ")
 }

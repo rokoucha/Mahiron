@@ -184,3 +184,7 @@ type RunJobScheduleRes interface {
 type ServicesIDStreamHeadRes interface {
 	servicesIDStreamHeadRes()
 }
+
+type SetTunerUserPriorityRes interface {
+	setTunerUserPriorityRes()
+}
