@@ -378,3 +378,138 @@ func TestTunerManagerReturnsB61DecoderCommand(t *testing.T) {
 		t.Fatalf("B61DecoderCommandByType(GR) = %q, want empty", got)
 	}
 }
+
+func TestTunerManagerReservationPriorityProtectsTunerBeforeUsersAttach(t *testing.T) {
+	mgr := NewManager(&ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "only", Types: []string{"GR"}, Command: "true"},
+	}})
+	channel := &config.ChannelConfig{Type: "GR", Channel: "27"}
+	device, _, err := mgr.AcquireDevice(WithUser(context.Background(), User{ID: "creator", Priority: 2}), "GR", channel, channel, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requestCtx := WithUser(context.Background(), User{ID: "request", Priority: 1})
+	if _, _, err := mgr.AcquireDevice(requestCtx, "GR", channel, channel, false); !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("acquire error = %v, want ErrTunerUnavailable", err)
+	}
+	_ = device.Stop(context.Background())
+}
+
+func TestTunerManagerPriorityDropsWhenHighPriorityUserLeaves(t *testing.T) {
+	mgr := NewManager(&ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "only", Types: []string{"GR"}, Command: "true"},
+	}})
+	channel := &config.ChannelConfig{Type: "GR", Channel: "27"}
+	device, _, err := mgr.AcquireDevice(WithUser(context.Background(), User{ID: "creator", Priority: 2}), "GR", channel, channel, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracked := device.(interface {
+		AddUser(User)
+		RemoveUser(string)
+	})
+	tracked.AddUser(User{ID: "creator", Priority: 2})
+	tracked.AddUser(User{ID: "viewer", Priority: 0})
+
+	requestCtx := WithUser(context.Background(), User{ID: "request", Priority: 1})
+	if _, _, err := mgr.AcquireDevice(requestCtx, "GR", channel, channel, false); !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("acquire while creator attached error = %v, want ErrTunerUnavailable", err)
+	}
+
+	tracked.RemoveUser("creator")
+	grabbed, _, err := mgr.AcquireDevice(requestCtx, "GR", channel, channel, false)
+	if err != nil {
+		t.Fatalf("acquire after creator left error = %v", err)
+	}
+	_ = grabbed.Stop(context.Background())
+}
+
+func TestTunerManagerWaitingAcquireWakesWhenUserLeaves(t *testing.T) {
+	mgr := NewManager(&ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "only", Types: []string{"GR"}, Command: "true"},
+	}})
+	channel := &config.ChannelConfig{Type: "GR", Channel: "27"}
+	device, _, err := mgr.AcquireDevice(WithUser(context.Background(), User{ID: "creator", Priority: 2}), "GR", channel, channel, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracked := device.(interface {
+		AddUser(User)
+		RemoveUser(string)
+	})
+	tracked.AddUser(User{ID: "creator", Priority: 2})
+	tracked.AddUser(User{ID: "viewer", Priority: 0})
+
+	ctx, cancel := context.WithTimeout(WithUser(context.Background(), User{ID: "request", Priority: 1}), 5*time.Second)
+	defer cancel()
+	type result struct {
+		device Device
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		device, _, err := mgr.AcquireDevice(ctx, "GR", channel, channel, true)
+		done <- result{device, err}
+	}()
+
+	select {
+	case got := <-done:
+		t.Fatalf("waiting acquire returned before the creator left: %v", got.err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	tracked.RemoveUser("creator")
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("waiting acquire error = %v", got.err)
+	}
+	_ = got.device.Stop(context.Background())
+}
+
+func TestTunerManagerReservationPriorityHoldsUntilReservingUserAttaches(t *testing.T) {
+	mgr := NewManager(&ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "only", Types: []string{"GR"}, Command: "true"},
+	}})
+	channel := &config.ChannelConfig{Type: "GR", Channel: "27"}
+	device, _, err := mgr.AcquireDevice(WithUser(context.Background(), User{ID: "creator", Priority: 2}), "GR", channel, channel, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracked := device.(interface {
+		AddUser(User)
+		RemoveUser(string)
+	})
+	// A request sharing the session being created attaches before its creator.
+	tracked.AddUser(User{ID: "epg", Priority: -1})
+
+	requestCtx := WithUser(context.Background(), User{ID: "request", Priority: 0})
+	if _, _, err := mgr.AcquireDevice(requestCtx, "GR", channel, channel, false); !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("acquire before creator attached error = %v, want ErrTunerUnavailable", err)
+	}
+
+	tracked.AddUser(User{ID: "creator", Priority: 2})
+	tracked.RemoveUser("creator")
+	grabbed, _, err := mgr.AcquireDevice(requestCtx, "GR", channel, channel, false)
+	if err != nil {
+		t.Fatalf("acquire after creator left error = %v", err)
+	}
+	_ = grabbed.Stop(context.Background())
+}
+
+func TestTunerManagerAnonymousReservationYieldsToAttachedUsers(t *testing.T) {
+	mgr := NewManager(&ManagerConfig{TunersConfig: config.TunersConfig{
+		{Name: "only", Types: []string{"GR"}, Command: "true"},
+	}})
+	channel := &config.ChannelConfig{Type: "GR", Channel: "27"}
+	device, err := mgr.NewDeviceByType("GR", channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device.(interface{ AddUser(User) }).AddUser(User{ID: "epg", Priority: -1})
+
+	grabbed, _, err := mgr.AcquireDevice(context.Background(), "GR", channel, channel, false)
+	if err != nil {
+		t.Fatalf("default-priority acquire error = %v", err)
+	}
+	_ = grabbed.Stop(context.Background())
+}
