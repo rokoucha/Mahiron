@@ -32,9 +32,11 @@ func (h *Handler) GetProgramStream(ctx context.Context, params apigen.GetProgram
 	networkID := p.Key.NetworkID
 	serviceID := p.Key.ServiceID
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
+	release := h.registerTunerUser(ctx)
 
 	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId)
 	if err != nil {
+		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
 			return &apigen.GetProgramStreamNotFound{}, nil
 		}
@@ -46,6 +48,7 @@ func (h *Handler) GetProgramStream(ctx context.Context, params apigen.GetProgram
 
 	fo, fi := io.Pipe()
 	go func() {
+		defer release()
 		defer func() { _ = fi.Close() }()
 		slog.Info("stream request started", "type", service.ChannelType, "channel", service.ChannelId, "kind", "program", "networkId", networkID, "serviceId", serviceID, "eventId", p.EventID, "decode", decode, "userId", userID)
 		if err := session.ProgramStream(ctx, p.Event, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {

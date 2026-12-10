@@ -256,6 +256,15 @@ type Invoker interface {
 	//
 	// HEAD /services/{id}/stream
 	ServicesIDStreamHead(ctx context.Context, params ServicesIDStreamHeadParams) (ServicesIDStreamHeadRes, error)
+	// SetTunerUserPriority invokes setTunerUserPriority operation.
+	//
+	// Changes the priority given by X-Mirakurun-Priority while the stream identified by
+	// X-Mirakurun-Tuner-User-Id is open, without reopening it. Tuners the user is attached to compare
+	// against the new priority in later tuner grabs. For a stream served by a remote Mahiron the change is
+	// forwarded upstream; other remote servers keep the priority the stream was opened with.
+	//
+	// PUT /tuners/users/{userId}/priority
+	SetTunerUserPriority(ctx context.Context, request *TunerUserPriority, params SetTunerUserPriorityParams) (SetTunerUserPriorityRes, error)
 }
 
 // Client implements OAS client.
@@ -5585,6 +5594,111 @@ func (c *Client) sendServicesIDStreamHead(ctx context.Context, params ServicesID
 
 	stage = "DecodeResponse"
 	result, err := decodeServicesIDStreamHeadResponse(resp)
+	if err != nil {
+		return res, errors.Wrap(err, "decode response")
+	}
+
+	return result, nil
+}
+
+// SetTunerUserPriority invokes setTunerUserPriority operation.
+//
+// Changes the priority given by X-Mirakurun-Priority while the stream identified by
+// X-Mirakurun-Tuner-User-Id is open, without reopening it. Tuners the user is attached to compare
+// against the new priority in later tuner grabs. For a stream served by a remote Mahiron the change is
+// forwarded upstream; other remote servers keep the priority the stream was opened with.
+//
+// PUT /tuners/users/{userId}/priority
+func (c *Client) SetTunerUserPriority(ctx context.Context, request *TunerUserPriority, params SetTunerUserPriorityParams) (SetTunerUserPriorityRes, error) {
+	res, err := c.sendSetTunerUserPriority(ctx, request, params)
+	return res, err
+}
+
+func (c *Client) sendSetTunerUserPriority(ctx context.Context, request *TunerUserPriority, params SetTunerUserPriorityParams) (res SetTunerUserPriorityRes, err error) {
+	otelAttrs := []attribute.KeyValue{
+		otelogen.OperationID("setTunerUserPriority"),
+		semconv.HTTPRequestMethodKey.String("PUT"),
+		semconv.URLTemplateKey.String("/tuners/users/{userId}/priority"),
+	}
+	otelAttrs = append(otelAttrs, c.cfg.Attributes...)
+
+	// Run stopwatch.
+	startTime := time.Now()
+	defer func() {
+		// Use floating point division here for higher precision (instead of Millisecond method).
+		elapsedDuration := time.Since(startTime)
+		c.duration.Record(ctx, float64(elapsedDuration)/float64(time.Millisecond), metric.WithAttributes(otelAttrs...))
+	}()
+
+	// Increment request counter.
+	c.requests.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+
+	// Start a span for this request.
+	ctx, span := c.cfg.Tracer.Start(ctx, SetTunerUserPriorityOperation,
+		trace.WithAttributes(otelAttrs...),
+		clientSpanKind,
+	)
+	// Track stage for error reporting.
+	var stage string
+	defer func() {
+		if err != nil {
+			span.RecordError(err)
+			span.SetStatus(codes.Error, stage)
+			c.errors.Add(ctx, 1, metric.WithAttributes(otelAttrs...))
+		}
+		span.End()
+	}()
+
+	stage = "BuildURL"
+	u := uri.Clone(c.requestURL(ctx))
+	var pathParts [3]string
+	pathParts[0] = "/tuners/users/"
+	{
+		// Encode "userId" parameter.
+		e := uri.NewPathEncoder(uri.PathEncoderConfig{
+			Param:   "userId",
+			Style:   uri.PathStyleSimple,
+			Explode: false,
+		})
+		if err := func() error {
+			return e.EncodeValue(conv.StringToString(params.UserId))
+		}(); err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		encoded, err := e.Result()
+		if err != nil {
+			return res, errors.Wrap(err, "encode path")
+		}
+		pathParts[1] = encoded
+	}
+	pathParts[2] = "/priority"
+	uri.AddPathParts(u, pathParts[:]...)
+
+	stage = "EncodeRequest"
+	r, err := ht.NewRequest(ctx, "PUT", u)
+	if err != nil {
+		return res, errors.Wrap(err, "create request")
+	}
+	if err := encodeSetTunerUserPriorityRequest(request, r); err != nil {
+		return res, errors.Wrap(err, "encode request")
+	}
+
+	stage = "SendRequest"
+	resp, err := c.cfg.Client.Do(r)
+	if err != nil {
+		return res, errors.Wrap(err, "do request")
+	}
+	body := resp.Body
+	defer func() {
+		// Drain the body to EOF before closing, so the underlying
+		// connection can be reused by the Transport regardless of the
+		// response status code. See https://github.com/ogen-go/ogen/issues/1670.
+		_, _ = io.Copy(io.Discard, body)
+		_ = body.Close()
+	}()
+
+	stage = "DecodeResponse"
+	result, err := decodeSetTunerUserPriorityResponse(resp)
 	if err != nil {
 		return res, errors.Wrap(err, "decode response")
 	}

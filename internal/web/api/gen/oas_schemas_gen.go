@@ -2216,15 +2216,16 @@ func (s *Error) SetErrors(val []ErrorOfOpenAPI) {
 	s.Errors = val
 }
 
-func (*Error) abortJobRes()         {}
-func (*Error) getChannelRes()       {}
-func (*Error) getProgramRes()       {}
-func (*Error) getServiceRes()       {}
-func (*Error) getTunerProcessRes()  {}
-func (*Error) getTunerRes()         {}
-func (*Error) killTunerProcessRes() {}
-func (*Error) rerunJobRes()         {}
-func (*Error) runJobScheduleRes()   {}
+func (*Error) abortJobRes()             {}
+func (*Error) getChannelRes()           {}
+func (*Error) getProgramRes()           {}
+func (*Error) getServiceRes()           {}
+func (*Error) getTunerProcessRes()      {}
+func (*Error) getTunerRes()             {}
+func (*Error) killTunerProcessRes()     {}
+func (*Error) rerunJobRes()             {}
+func (*Error) runJobScheduleRes()       {}
+func (*Error) setTunerUserPriorityRes() {}
 
 // Ref: #/components/schemas/ErrorOfOpenAPI
 type ErrorOfOpenAPI struct {
@@ -2319,6 +2320,7 @@ func (*ErrorStatusCode) iptvXmltvGetRes()            {}
 func (*ErrorStatusCode) killTunerProcessRes()        {}
 func (*ErrorStatusCode) rerunJobRes()                {}
 func (*ErrorStatusCode) runJobScheduleRes()          {}
+func (*ErrorStatusCode) setTunerUserPriorityRes()    {}
 
 // Ref: #/components/schemas/Event
 type Event struct {
@@ -8053,6 +8055,11 @@ type ServicesIDStreamHeadServiceUnavailable struct{}
 
 func (*ServicesIDStreamHeadServiceUnavailable) servicesIDStreamHeadRes() {}
 
+// SetTunerUserPriorityNoContent is response for SetTunerUserPriority operation.
+type SetTunerUserPriorityNoContent struct{}
+
+func (*SetTunerUserPriorityNoContent) setTunerUserPriorityRes() {}
+
 // Ref: #/components/schemas/Status
 type Status struct {
 	Time          OptInt                 `json:"time"`
@@ -8832,6 +8839,21 @@ func (s *TunerUser) SetStreamSetting(val OptTunerUserStreamSetting) {
 // SetStreamInfo sets the value of StreamInfo.
 func (s *TunerUser) SetStreamInfo(val OptTunerUserStreamInfo) {
 	s.StreamInfo = val
+}
+
+// Ref: #/components/schemas/TunerUserPriority
+type TunerUserPriority struct {
+	Priority int `json:"priority"`
+}
+
+// GetPriority returns the value of Priority.
+func (s *TunerUserPriority) GetPriority() int {
+	return s.Priority
+}
+
+// SetPriority sets the value of Priority.
+func (s *TunerUserPriority) SetPriority(val int) {
+	s.Priority = val
 }
 
 type TunerUserStreamInfo map[string]TunerUserStreamInfoItem

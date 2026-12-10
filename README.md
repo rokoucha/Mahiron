@@ -77,6 +77,12 @@ EPG受信はスキャン・ロゴ取得などと `maxConcurrentJobs` の共通�
   - transportStreamId
 - `/api/services/{id}/data-broadcast/bml` でデータ放送(ARIB STD-B24)用のAPIを実装しています
   - 詳細はAPIドキュメントを参照してください
+- `PUT /api/tuners/users/{userId}/priority` で、開いているストリームの優先度(`X-Mirakurun-Priority`)を開き直さずに変えられます
+  - `userId` はストリームの応答ヘッダー `X-Mirakurun-Tuner-User-Id` の値です。ストリームが終わると 404 を返します
+  - 以後のチューナーの奪い合いは新しい優先度で比較します
+  - リモートのMahiron経由のストリームでは、上流にも変更を伝えます。Mirakurunやmirakcの上流では、上流での優先度は開いた時の値のままです
+  - リモート経由のストリームの変更は `/api/tuners` に反映されますが、チューナーのイベントは発行しません
+- リモートの上流には、同じチャンネルを共有しているローカルの利用者のうち、最も高い優先度を送ります
 
 ### 設定
 

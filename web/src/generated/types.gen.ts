@@ -445,6 +445,10 @@ export type TunerUser = {
   }
 }
 
+export type TunerUserPriority = {
+  priority: number
+}
+
 export type TunerProcess = {
   pid: number
 }
@@ -1210,6 +1214,39 @@ export type GetTunerProcessResponses = {
 
 export type GetTunerProcessResponse =
   GetTunerProcessResponses[keyof GetTunerProcessResponses]
+
+export type SetTunerUserPriorityData = {
+  body: TunerUserPriority
+  path: {
+    userId: string
+  }
+  query?: never
+  url: '/tuners/users/{userId}/priority'
+}
+
+export type SetTunerUserPriorityErrors = {
+  /**
+   * Not Found
+   */
+  404: Error
+  /**
+   * Unexpected Error
+   */
+  default: Error
+}
+
+export type SetTunerUserPriorityError =
+  SetTunerUserPriorityErrors[keyof SetTunerUserPriorityErrors]
+
+export type SetTunerUserPriorityResponses = {
+  /**
+   * Changed
+   */
+  204: void
+}
+
+export type SetTunerUserPriorityResponse =
+  SetTunerUserPriorityResponses[keyof SetTunerUserPriorityResponses]
 
 export type GetTunerData = {
   body?: never

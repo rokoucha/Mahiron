@@ -246,3 +246,17 @@ func (h *Handler) KillTunerProcess(ctx context.Context, params apigen.KillTunerP
 	}
 	return &apigen.KillTunerProcessNoContent{}, nil
 }
+
+func (h *Handler) SetTunerUserPriority(_ context.Context, req *apigen.TunerUserPriority, params apigen.SetTunerUserPriorityParams) (apigen.SetTunerUserPriorityRes, error) {
+	setter, ok := h.tunerManager.(interface{ SetUserPriority(string, int) error })
+	if !ok {
+		return notFound("tuner user not found"), nil
+	}
+	if err := setter.SetUserPriority(params.UserId, req.Priority); err != nil {
+		if errors.Is(err, tuner.ErrUserNotFound) {
+			return notFound("tuner user not found"), nil
+		}
+		return nil, err
+	}
+	return &apigen.SetTunerUserPriorityNoContent{}, nil
+}

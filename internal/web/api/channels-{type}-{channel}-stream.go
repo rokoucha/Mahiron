@@ -13,8 +13,10 @@ import (
 func (h *Handler) GetChannelStream(ctx context.Context, params apigen.GetChannelStreamParams) (apigen.GetChannelStreamRes, error) {
 	decode := shouldDecode(params.Decode)
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(params.Type, params.Channel), nil, nil)
+	release := h.registerTunerUser(ctx)
 	session, err := h.streamManager.GetOrCreate(ctx, params.Type, params.Channel)
 	if err != nil {
+		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
 			return &apigen.GetChannelStreamNotFound{}, nil
 		}
@@ -26,6 +28,7 @@ func (h *Handler) GetChannelStream(ctx context.Context, params apigen.GetChannel
 
 	fo, fi := io.Pipe()
 	go func() {
+		defer release()
 		defer func() { _ = fi.Close() }()
 		slog.Info("stream request started", "type", params.Type, "channel", params.Channel, "kind", "channel", "decode", decode, "userId", userID)
 		if err := session.ChannelStream(ctx, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) {
@@ -46,8 +49,10 @@ func (h *Handler) GetServiceStreamByChannel(ctx context.Context, params apigen.G
 	decode := shouldDecode(params.Decode)
 	serviceID := uint16(params.ID)
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(params.Type, params.Channel), nil, &serviceID)
+	release := h.registerTunerUser(ctx)
 	session, err := h.streamManager.GetOrCreate(ctx, params.Type, params.Channel)
 	if err != nil {
+		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
 			return &apigen.GetServiceStreamByChannelNotFound{}, nil
 		}
@@ -59,6 +64,7 @@ func (h *Handler) GetServiceStreamByChannel(ctx context.Context, params apigen.G
 
 	fo, fi := io.Pipe()
 	go func() {
+		defer release()
 		defer func() { _ = fi.Close() }()
 		slog.Info("stream request started", "type", params.Type, "channel", params.Channel, "kind", "service", "serviceId", serviceID, "decode", decode, "userId", userID)
 		if err := session.ServiceStream(ctx, serviceID, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) {

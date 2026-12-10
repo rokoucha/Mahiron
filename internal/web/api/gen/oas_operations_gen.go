@@ -52,4 +52,5 @@ const (
 	RerunJobOperation                                OperationName = "RerunJob"
 	RunJobScheduleOperation                          OperationName = "RunJobSchedule"
 	ServicesIDStreamHeadOperation                    OperationName = "ServicesIDStreamHead"
+	SetTunerUserPriorityOperation                    OperationName = "SetTunerUserPriority"
 )

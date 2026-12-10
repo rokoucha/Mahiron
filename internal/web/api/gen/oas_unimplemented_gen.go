@@ -380,3 +380,15 @@ func (UnimplementedHandler) RunJobSchedule(ctx context.Context, params RunJobSch
 func (UnimplementedHandler) ServicesIDStreamHead(ctx context.Context, params ServicesIDStreamHeadParams) (r ServicesIDStreamHeadRes, _ error) {
 	return r, ht.ErrNotImplemented
 }
+
+// SetTunerUserPriority implements setTunerUserPriority operation.
+//
+// Changes the priority given by X-Mirakurun-Priority while the stream identified by
+// X-Mirakurun-Tuner-User-Id is open, without reopening it. Tuners the user is attached to compare
+// against the new priority in later tuner grabs. For a stream served by a remote Mahiron the change is
+// forwarded upstream; other remote servers keep the priority the stream was opened with.
+//
+// PUT /tuners/users/{userId}/priority
+func (UnimplementedHandler) SetTunerUserPriority(ctx context.Context, req *TunerUserPriority, params SetTunerUserPriorityParams) (r SetTunerUserPriorityRes, _ error) {
+	return r, ht.ErrNotImplemented
+}

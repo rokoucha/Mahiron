@@ -551,6 +551,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /tuners/users/{userId}/priority:
+    parameters: []
+    put:
+      tags:
+        - tuners
+      summary: Change the priority of an open stream's tuner user
+      description: >-
+        Changes the priority given by X-Mirakurun-Priority while the stream
+        identified by X-Mirakurun-Tuner-User-Id is open, without reopening it.
+        Tuners the user is attached to compare against the new priority in
+        later tuner grabs. For a stream served by a remote Mahiron the change
+        is forwarded upstream; other remote servers keep the priority the
+        stream was opened with.
+      operationId: setTunerUserPriority
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TunerUserPriority"
+      responses:
+        "204":
+          description: Changed
+          content: {}
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        default:
+          description: Unexpected Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /tuners/{index}:
     parameters: []
     get:
@@ -2562,6 +2604,14 @@ components:
                 type: integer
               drop:
                 type: integer
+    TunerUserPriority:
+      required:
+        - priority
+      type: object
+      properties:
+        priority:
+          minimum: -1
+          type: integer
     TunerProcess:
       required:
         - pid
