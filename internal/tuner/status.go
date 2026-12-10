@@ -112,6 +112,7 @@ type tunerRuntime struct {
 	stopped             bool
 	fault               bool
 	reservationPriority int
+	reservationUserID   string
 	device              Device
 	requested           *config.ChannelConfig
 	tuned               *config.ChannelConfig
@@ -123,11 +124,19 @@ type tunerStatusUpdate struct {
 	publish bool
 }
 
+// effectivePriority is the highest priority among the attached users. The
+// reservation's priority also counts while nobody is attached and until the
+// reserving user attaches: requests that share a session being created attach
+// in any order, and a lower-priority user attaching first must not expose the
+// tuner to a grab the reserving request would have prevented.
 func (r *tunerRuntime) effectivePriority() int {
-	priority := r.reservationPriority
+	priority, found := 0, false
+	if r.reservationUserID != "" || len(r.users) == 0 {
+		priority, found = r.reservationPriority, true
+	}
 	for _, tracked := range r.users {
-		if tracked.user.Priority > priority {
-			priority = tracked.user.Priority
+		if !found || tracked.user.Priority > priority {
+			priority, found = tracked.user.Priority, true
 		}
 	}
 	return priority
@@ -140,6 +149,7 @@ func (r *tunerRuntime) resetReservation() bool {
 	r.stopped = false
 	r.fault = false
 	r.reservationPriority = 0
+	r.reservationUserID = ""
 	r.device = nil
 	r.requested = nil
 	r.tuned = nil
@@ -245,6 +255,10 @@ func (tm *Manager) addUser(item *Tuner, user User) {
 	}
 	tm.mu.Lock()
 	runtime := tm.runtime[item]
+	before := runtime.effectivePriority()
+	if user.ID == runtime.reservationUserID {
+		runtime.reservationUserID = ""
+	}
 	if tracked := runtime.users[user.ID]; tracked != nil {
 		tracked.refs++
 		if user.StreamInfo == nil {
@@ -252,12 +266,14 @@ func (tm *Manager) addUser(item *Tuner, user User) {
 		}
 		tracked.user = cloneUser(user)
 		slog.Debug("tuner user reference added", "name", item.Name(), "userId", user.ID, "refs", tracked.refs)
+		tm.notifyIfPriorityDroppedLocked(runtime, before)
 		update := tm.statusUpdateLocked(item)
 		tm.mu.Unlock()
 		tm.publishTunerStatusUpdate(eventTypeUpdate, update)
 		return
 	}
 	runtime.users[user.ID] = &trackedUser{user: cloneUser(user), refs: 1}
+	tm.notifyIfPriorityDroppedLocked(runtime, before)
 	slog.Debug("tuner user added", "name", item.Name(), "userId", user.ID, "agent", user.Agent, "url", user.URL, "priority", user.Priority, "disableDecoder", user.DisableDecoder)
 	update := tm.statusUpdateLocked(item)
 	tm.mu.Unlock()
@@ -300,7 +316,9 @@ func (tm *Manager) removeUser(item *Tuner, id string) {
 	}
 	tracked.refs--
 	if tracked.refs == 0 {
+		before := runtime.effectivePriority()
 		delete(runtime.users, id)
+		tm.notifyIfPriorityDroppedLocked(runtime, before)
 		slog.Debug("tuner user removed", "name", item.Name(), "userId", id)
 		update := tm.statusUpdateLocked(item)
 		tm.mu.Unlock()
@@ -311,6 +329,15 @@ func (tm *Manager) removeUser(item *Tuner, id string) {
 	update := tm.statusUpdateLocked(item)
 	tm.mu.Unlock()
 	tm.publishTunerStatusUpdate(eventTypeUpdate, update)
+}
+
+// notifyIfPriorityDroppedLocked wakes acquirers when the tuner became
+// grabbable by requests it previously turned away. A rising priority never
+// makes a tuner available, so it needs no wakeup.
+func (tm *Manager) notifyIfPriorityDroppedLocked(runtime *tunerRuntime, before int) {
+	if runtime.inUse && runtime.effectivePriority() < before {
+		tm.notifyChangedLocked()
+	}
 }
 
 func (tm *Manager) SeedEventLog() {

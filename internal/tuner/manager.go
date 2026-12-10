@@ -143,11 +143,12 @@ func (tm *Manager) AcquireDevice(ctx context.Context, channelType string, reques
 		observability.EndSpan(span, err)
 	}()
 
-	requestPriority := priorityFromContext(ctx)
+	request, _ := UserFromContext(ctx)
+	requestPriority := request.Priority
 	for {
 		tm.mu.Lock()
 		agentChanged := tm.agents.Changed()
-		attempt := tm.tryAcquireLocked(channelType, requestPriority, requestedChannel, tunedChannel)
+		attempt := tm.tryAcquireLocked(channelType, request, requestedChannel, tunedChannel)
 		tm.mu.Unlock()
 
 		if attempt.device != nil {
@@ -235,7 +236,7 @@ func priorityFromContext(ctx context.Context) int {
 	return 0
 }
 
-func (tm *Manager) tryAcquireLocked(channelType string, requestPriority int, requestedChannel, tunedChannel *config.ChannelConfig) acquireAttempt {
+func (tm *Manager) tryAcquireLocked(channelType string, request User, requestedChannel, tunedChannel *config.ChannelConfig) acquireAttempt {
 	result := acquireAttempt{changed: tm.changed}
 	start := tm.nextByType[channelType]
 	for offset := range len(tm.tuners) {
@@ -254,10 +255,10 @@ func (tm *Manager) tryAcquireLocked(channelType string, requestPriority int, req
 			continue
 		}
 		if tm.inUse[item] {
-			result.grab = betterGrabCandidate(result.grab, item, runtime, requestPriority)
+			result.grab = betterGrabCandidate(result.grab, item, runtime, request.Priority)
 			continue
 		}
-		managed, decoders, ok := tm.reserveLocked(item, requestPriority, requestedChannel, tunedChannel)
+		managed, decoders, ok := tm.reserveLocked(item, request, requestedChannel, tunedChannel)
 		if !ok {
 			continue
 		}
@@ -299,7 +300,7 @@ func betterGrabCandidate(current grabCandidate, item *Tuner, runtime *tunerRunti
 	}
 }
 
-func (tm *Manager) reserveLocked(item *Tuner, priority int, requestedChannel, tunedChannel *config.ChannelConfig) (Device, DecoderCommands, bool) {
+func (tm *Manager) reserveLocked(item *Tuner, request User, requestedChannel, tunedChannel *config.ChannelConfig) (Device, DecoderCommands, bool) {
 	base := item.NewDevice(tunedChannel)
 	if base == nil {
 		return nil, DecoderCommands{}, false
@@ -309,7 +310,8 @@ func (tm *Manager) reserveLocked(item *Tuner, priority int, requestedChannel, tu
 	runtime.inUse = true
 	runtime.running = false
 	runtime.stopped = false
-	runtime.reservationPriority = priority
+	runtime.reservationPriority = request.Priority
+	runtime.reservationUserID = request.ID
 	runtime.requested = requestedChannel
 	runtime.tuned = tunedChannel
 	managed := &managedDevice{Device: base, manager: tm, tuner: item}
