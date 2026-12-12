@@ -1,5 +1,23 @@
 # Changelog
 
+## [v5.3.5](https://github.com/rokoucha/Mahiron/compare/v5.3.4...v5.3.5) - 2026-12-12
+
+- Update dependency eslint to v10.16.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/315
+- Update module modernc.org/sqlite to v1.64.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/318
+- Update module github.com/ogen-go/ogen to v1.26.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/317
+- Update dependency @vitejs/plugin-react to v6.3.1 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/319
+- Update actions/setup-node action to v7.2.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/320
+- Update dependency prettier to v3.10.2 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/321
+- Update dependency globals to v17.15.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/322
+- Update dependency vite to v8.4.1 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/324
+- Update dependency typescript-eslint to v8.75.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/327
+- Let tuner priority follow the users attached to it by @rokoucha in https://github.com/rokoucha/Mahiron/pull/328
+- Add an API to change the priority of an open stream by @rokoucha in https://github.com/rokoucha/Mahiron/pull/329
+- Update opentelemetry-go by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/323
+- Update module github.com/ogen-go/ogen to v1.27.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/325
+- Update dependency vite to v8.4.2 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/330
+- Update dependency eslint-config-prettier to v10.2.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/331
+
 ## [v5.3.4](https://github.com/rokoucha/Mahiron/compare/v5.3.3...v5.3.4) - 2026-11-29
 
 - Update dependency eslint to v10.15.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/300
