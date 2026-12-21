@@ -30,6 +30,26 @@ type ScheduleSnapshot struct {
 	Service   ServiceKey
 	Revisions []EITRevision
 	Events    []Event
+	Coverage  []ScheduleCoverage
+}
+
+// ScheduleCoverage is one basic schedule table group that arrived in full at
+// its current versions. Each segment lists every event that starts in it
+// (TR-B14 4.13.15), so a stored event that starts in a segment and is not in
+// EventIDs was cancelled or moved out of the group's schedule.
+type ScheduleCoverage struct {
+	Segments []ScheduleSegment
+	// EventIDs are the events of the group's sections at their current
+	// versions, wherever they start.
+	EventIDs []uint16
+}
+
+// ScheduleSegment is three hours of one subtable, from StartAt to EndAt in
+// Unix milliseconds.
+type ScheduleSegment struct {
+	Revision EITRevision
+	StartAt  int64
+	EndAt    int64
 }
 
 // PresentFollowingSnapshot contains both sections of one p/f subtable version.

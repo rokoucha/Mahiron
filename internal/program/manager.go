@@ -64,16 +64,26 @@ func (m *Manager) UpsertEvents(ctx context.Context, events []model.Event) error 
 func (m *Manager) UpsertPrograms(ctx context.Context, programs []*Program) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.upsertPrograms(ctx, programs, nil)
+	return m.upsertPrograms(ctx, programs, nil, nil)
 }
 
-func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *model.PresentFollowingSnapshot) error {
-	retired := make(map[int64]bool)
+// upsertPrograms writes programs and deletes the retired IDs in one
+// transaction. pf also retires the events that left the p/f tables.
+func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *model.PresentFollowingSnapshot, retired map[int64]bool) error {
+	if retired == nil {
+		retired = make(map[int64]bool)
+	}
 	if pf != nil {
-		var err error
-		programs, retired, err = m.reconcilePresentFollowing(ctx, programs, pf)
+		var (
+			ended map[int64]bool
+			err   error
+		)
+		programs, ended, err = m.reconcilePresentFollowing(ctx, programs, pf)
 		if err != nil {
 			return err
+		}
+		for id := range ended {
+			retired[id] = true
 		}
 	}
 	source := observability.EPGMetricSource(ctx)
@@ -449,13 +459,16 @@ func mergeUpsertProgram(existing, incoming *Program) *Program {
 		merged.EITPresent = existing.EITPresent
 		merged.EITFollowing = existing.EITFollowing
 	}
-	if merged.Name == "" {
-		merged.Name = existing.Name
-	}
-	if merged.Description == "" {
-		merged.Description = existing.Description
-	}
+	// The short event descriptor carries the name, description and language
+	// together, and its language code is never empty: a received descriptor
+	// with an empty description replaces the stored one.
 	if merged.Language == "" {
+		if merged.Name == "" {
+			merged.Name = existing.Name
+		}
+		if merged.Description == "" {
+			merged.Description = existing.Description
+		}
 		merged.Language = existing.Language
 	}
 	if len(merged.Genres) == 0 {

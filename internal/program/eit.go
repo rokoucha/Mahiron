@@ -114,11 +114,77 @@ func (m *Manager) UpsertSchedule(ctx context.Context, snapshot model.ScheduleSna
 			m.eitTables[key] = revision
 		}
 	}
-	programs := make([]*Program, len(snapshot.Events))
-	for i := range snapshot.Events {
-		programs[i] = FromEvent(snapshot.Events[i])
+	cancelled, err := m.scheduleCancellations(ctx, snapshot)
+	if err != nil {
+		return err
 	}
-	return m.upsertPrograms(ctx, programs, nil)
+	programs := make([]*Program, 0, len(snapshot.Events))
+	for i := range snapshot.Events {
+		p := FromEvent(snapshot.Events[i])
+		// Sections of an older version may still list a cancelled event.
+		if !cancelled[p.ID] {
+			programs = append(programs, p)
+		}
+	}
+	return m.upsertPrograms(ctx, programs, nil, cancelled)
+}
+
+// scheduleCancellations finds the stored events that a schedule group
+// received in full no longer lists, in the segments they start in: a
+// segment carries every event that starts in it (TR-B14 4.13.15), and an
+// event not described 3 hours after its start is cancelled (4.19.3).
+// Ended events stay listed until their whole segment elapses (4.13.16), so
+// this keeps the history. Events on the p/f tables, which take precedence
+// (4.19.4), events only p/f described, and events the snapshot's revision
+// does not supersede are kept.
+func (m *Manager) scheduleCancellations(ctx context.Context, snapshot model.ScheduleSnapshot) (map[int64]bool, error) {
+	cancelled := make(map[int64]bool)
+	for _, coverage := range snapshot.Coverage {
+		listed := make(map[uint16]bool, len(coverage.EventIDs))
+		for _, id := range coverage.EventIDs {
+			listed[id] = true
+		}
+		var segments []model.ScheduleSegment
+		for _, segment := range coverage.Segments {
+			// A newer version of the table already replaced this snapshot.
+			if latest, ok := m.eitTables[tableOf(snapshot.Service, segment.Revision)]; ok && latest.Reception > segment.Revision.Reception {
+				continue
+			}
+			segments = append(segments, segment)
+		}
+		if len(segments) == 0 {
+			continue
+		}
+		first, last := segments[0].StartAt, segments[0].EndAt-1
+		for _, segment := range segments[1:] {
+			first, last = min(first, segment.StartAt), max(last, segment.EndAt-1)
+		}
+		stored, err := m.store.List(ctx, Query{NetworkID: &snapshot.Service.NetworkID, ServiceID: &snapshot.Service.ServiceID, StartAt: &first, EndAt: &last})
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range stored {
+			if p.StartAt == nil || listed[p.EventID] || p.EITPresent || p.EITFollowing {
+				continue
+			}
+			previous := p.EITRevision
+			if state, ok := m.eit[p.ID]; ok {
+				previous = &state.revision
+			}
+			if previous == nil {
+				continue
+			}
+			for _, segment := range segments {
+				if segment.StartAt <= *p.StartAt && *p.StartAt < segment.EndAt {
+					if segment.Revision.PreferTo(*previous) {
+						cancelled[p.ID] = true
+					}
+					break
+				}
+			}
+		}
+	}
+	return cancelled, nil
 }
 
 func preferPending(previous, incoming *Program) *Program {

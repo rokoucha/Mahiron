@@ -77,6 +77,11 @@ type scheduleReadyGroup struct {
 	basic       bool
 	lastFlagsID int
 	flags       [8]scheduleReadyFlag
+	// fresh marks, per subtable, the sections received again since any
+	// subtable of the group changed version or range. Subtables update
+	// independently (TR-B14 4.13.18), so an event moving between them
+	// shows up only once the whole group was received again.
+	fresh [8][32]byte
 }
 
 // scheduleReadyFlag covers one table: 32 segments of 3 hours (8 days), each
@@ -86,6 +91,10 @@ type scheduleReadyFlag struct {
 	version  uint8
 	flag     [32]byte
 	ignore   [32]byte
+	// required holds, for each segment a section arrived in, the sections
+	// 0 to segment_last_section_number. Unlike ignore it never covers
+	// elapsed segments, so it tells which segments arrived in full.
+	required [32]byte
 }
 
 // NewScheduleTracker creates an empty tracker for one service.
@@ -165,6 +174,9 @@ func (t *ScheduleTracker[P]) observeReady(tableID, base uint8, header SectionHea
 	flagsID := int(index)
 	target := &group.flags[flagsID]
 	changed := false
+	if group.lastFlagsID != lastFlagsID || target.observed && target.version != header.Version {
+		group.fresh = [8][32]byte{}
+	}
 	if group.lastFlagsID != lastFlagsID {
 		if group.lastFlagsID >= 0 {
 			t.resets++
@@ -217,7 +229,9 @@ func (t *ScheduleTracker[P]) observeReady(tableID, base uint8, header SectionHea
 			changed = true
 		}
 	}
+	target.required[segmentNumber] = byte(1<<uint(segmentLastSection+1) - 1)
 	mask := byte(1 << sectionNumber)
+	group.fresh[flagsID][segmentNumber] |= mask
 	if target.flag[segmentNumber]&mask == 0 {
 		target.flag[segmentNumber] |= mask
 		changed = true
@@ -281,6 +295,19 @@ func (t *ScheduleTracker[P]) ExtendedComplete() bool {
 	return true
 }
 
+// settled reports whether every section received at the current versions
+// was received again since the group last changed.
+func (g *scheduleReadyGroup) settled() bool {
+	for i := range g.flags {
+		for j, flag := range g.flags[i].flag {
+			if flag&^g.fresh[i][j] != 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (g *scheduleReadyGroup) ready() bool {
 	if g == nil {
 		return false
@@ -326,6 +353,74 @@ func (t *ScheduleTracker[P]) Sections() []ScheduleSection[P] {
 		for _, section := range sections {
 			out = append(out, ScheduleSection[P]{Basic: basic, Payload: table.payloads[uint8(section)]})
 		}
+	}
+	return out
+}
+
+// ScheduleTableCoverage is one basic subtable of a group that arrived in
+// full at its current versions.
+type ScheduleTableCoverage[P any] struct {
+	TableID uint8
+	// Index is the subtable's offset in its group; it describes the four
+	// days from Index*4 days after the group's first day.
+	Index   uint8
+	Version uint8
+	// Segments lists the segments (0-31, three hours each) whose sections
+	// all arrived. Elapsed segments that are no longer sent are left out.
+	Segments []uint8
+	// Sections holds the payloads of the sections at the current version.
+	Sections []ScheduleSegmentPayload[P]
+}
+
+// ScheduleSegmentPayload is one section's payload and its segment.
+type ScheduleSegmentPayload[P any] struct {
+	Segment uint8
+	Payload P
+}
+
+// BasicCoverage returns the subtables of each basic group that is complete
+// at its current versions and was received again in full since its last
+// version change, one slice per group. A segment lists every event that
+// starts in its three hours (TR-B14 4.13.15), so an event missing from a
+// listed segment is no longer scheduled there.
+func (t *ScheduleTracker[P]) BasicCoverage() [][]ScheduleTableCoverage[P] {
+	bases := make([]int, 0, len(t.groups))
+	for base, group := range t.groups {
+		if group.basic && group.ready() && group.settled() {
+			bases = append(bases, int(base))
+		}
+	}
+	sort.Ints(bases)
+	var out [][]ScheduleTableCoverage[P]
+	for _, base := range bases {
+		group := t.groups[uint8(base)]
+		var tables []ScheduleTableCoverage[P]
+		for i := 0; i <= group.lastFlagsID; i++ {
+			flag := &group.flags[i]
+			tableID := uint8(base) + uint8(i)
+			table := t.tables[tableID]
+			if !flag.observed || table == nil {
+				continue
+			}
+			coverage := ScheduleTableCoverage[P]{TableID: tableID, Index: uint8(i), Version: flag.version}
+			for segment, required := range flag.required {
+				if required != 0 && flag.flag[segment]&required == required {
+					coverage.Segments = append(coverage.Segments, uint8(segment))
+				}
+			}
+			sections := make([]int, 0, len(table.payloads))
+			for section := range table.payloads {
+				if table.versions[section] == flag.version {
+					sections = append(sections, int(section))
+				}
+			}
+			sort.Ints(sections)
+			for _, section := range sections {
+				coverage.Sections = append(coverage.Sections, ScheduleSegmentPayload[P]{Segment: uint8(section / 8), Payload: table.payloads[uint8(section)]})
+			}
+			tables = append(tables, coverage)
+		}
+		out = append(out, tables)
 	}
 	return out
 }
