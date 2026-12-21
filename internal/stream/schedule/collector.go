@@ -197,6 +197,7 @@ func (c *Collector) observeSchedule(section Section, now time.Time) (model.Sched
 		ExtendedComplete: schedule.tracker.ExtendedComplete() && (schedule.tracker.HasExtended() || c.extendedNotTransmitted(section.Service)),
 		ObservedAt:       now.UnixMilli(),
 		Events:           func() []model.Event { return c.events(schedule) },
+		Coverage:         func() []model.ScheduleCoverage { return c.coverage(schedule) },
 		Diagnosis:        func() string { return c.diagnosis(schedule) },
 	}
 	schedule.current = update
@@ -211,6 +212,70 @@ func (c *Collector) events(schedule *serviceSchedule) []model.Event {
 		schedule.stale = false
 	}
 	return append([]model.Event(nil), schedule.events...)
+}
+
+const (
+	segmentMillis = int64(3 * time.Hour / time.Millisecond)
+	dayMillis     = 8 * segmentMillis
+	jstOffset     = int64(9 * time.Hour / time.Millisecond)
+)
+
+// coverage turns the basic groups that arrived in full into time ranges.
+// A group's first day comes from the start times of its events, not from
+// the clock: the tables switch days at 0:00 with a transition period
+// (TR-B14 4.13.18), and an empty segment cannot tell which day it covers.
+// A group without timed events, or whose events disagree, is left out.
+func (c *Collector) coverage(schedule *serviceSchedule) []model.ScheduleCoverage {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []model.ScheduleCoverage
+	for _, tables := range schedule.tracker.BasicCoverage() {
+		var firstDay int64
+		known, consistent := false, true
+		ids := make(map[uint16]struct{})
+		for _, table := range tables {
+			for _, section := range table.Sections {
+				for _, e := range section.Payload {
+					ids[e.EventID] = struct{}{}
+					if e.StartAt == nil {
+						continue
+					}
+					local := *e.StartAt + jstOffset - segmentOffset(table.Index, section.Segment)
+					day := local - local%dayMillis
+					if local < 0 || local-day >= segmentMillis || known && day != firstDay {
+						consistent = false
+					}
+					firstDay, known = day, true
+				}
+			}
+		}
+		if !known || !consistent {
+			continue
+		}
+		var coverage model.ScheduleCoverage
+		for _, table := range tables {
+			revision, ok := schedule.revisions[table.TableID]
+			if !ok || revision.Version != table.Version {
+				continue
+			}
+			for _, segment := range table.Segments {
+				start := firstDay - jstOffset + segmentOffset(table.Index, segment)
+				coverage.Segments = append(coverage.Segments, model.ScheduleSegment{Revision: revision, StartAt: start, EndAt: start + segmentMillis})
+			}
+		}
+		for id := range ids {
+			coverage.EventIDs = append(coverage.EventIDs, id)
+		}
+		sort.Slice(coverage.EventIDs, func(i, j int) bool { return coverage.EventIDs[i] < coverage.EventIDs[j] })
+		out = append(out, coverage)
+	}
+	return out
+}
+
+// segmentOffset is how long after a group's first day a segment starts: a
+// subtable covers four days of eight segments.
+func segmentOffset(index, segment uint8) int64 {
+	return (int64(index)*32 + int64(segment)) * segmentMillis
 }
 
 func (c *Collector) diagnosis(schedule *serviceSchedule) string {
@@ -306,14 +371,16 @@ func merge(dst *model.Event, src model.Event, updateTiming bool) {
 	if dst.RunningStatus == 0 {
 		dst.RunningStatus = src.RunningStatus
 	}
+	// A received short event descriptor (its language is never empty) keeps
+	// its name and description even when they are empty.
 	if dst.Language == "" {
 		dst.Language = src.Language
-	}
-	if dst.Name == "" {
-		dst.Name = src.Name
-	}
-	if dst.Description == "" {
-		dst.Description = src.Description
+		if dst.Name == "" {
+			dst.Name = src.Name
+		}
+		if dst.Description == "" {
+			dst.Description = src.Description
+		}
 	}
 	if len(dst.Genres) == 0 {
 		dst.Genres = src.Genres

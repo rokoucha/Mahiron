@@ -289,3 +289,83 @@ func TestCollectorLazyDecodeAndReceptionMetadata(t *testing.T) {
 		t.Fatalf("metadata = %#v, decodes = %d", update.Reception, calls)
 	}
 }
+
+func timedEvent(id uint16, start time.Time) model.Event {
+	at := start.UnixMilli()
+	return model.Event{Key: testService, EventID: id, StartAt: &at, Name: "timed", Language: "jpn"}
+}
+
+func TestCollectorCoverageDatesSegmentsFromEvents(t *testing.T) {
+	c := NewCollector(isdb.ScheduleTS)
+	day := testNow // 00:00 JST
+	update := observe(t, c,
+		section(0x50, 0, 8, 1, timedEvent(1, day.Add(15*time.Minute))),
+		section(0x50, 8, 8, 1),
+	)
+	coverage := update.Coverage()
+	if len(coverage) != 1 {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+	segments := coverage[0].Segments
+	if len(segments) != 2 || segments[0].StartAt != day.UnixMilli() || segments[1].StartAt != day.Add(3*time.Hour).UnixMilli() || segments[1].EndAt != day.Add(6*time.Hour).UnixMilli() {
+		t.Fatalf("segments = %+v", segments)
+	}
+	if segments[0].Revision.TableID != 0x50 || segments[0].Revision.Version != 1 {
+		t.Fatalf("revision = %+v", segments[0].Revision)
+	}
+	if !equalIDs(coverage[0].EventIDs, []uint16{1}) {
+		t.Fatalf("event IDs = %v", coverage[0].EventIDs)
+	}
+}
+
+func TestCollectorCoverageNeedsConsistentEvents(t *testing.T) {
+	day := testNow
+	for name, sections := range map[string][]Section{
+		"no events":       {section(0x50, 0, 0, 1)},
+		"outside segment": {section(0x50, 0, 0, 1, timedEvent(1, day.Add(4*time.Hour)))},
+		"disagree":        {section(0x50, 0, 8, 1, timedEvent(1, day)), section(0x50, 8, 8, 1, timedEvent(2, day.Add(27*time.Hour)))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := NewCollector(isdb.ScheduleTS)
+			if coverage := observe(t, c, sections...).Coverage(); len(coverage) != 0 {
+				t.Fatalf("coverage = %+v", coverage)
+			}
+		})
+	}
+}
+
+func TestCollectorKeepsEmptyShortEventText(t *testing.T) {
+	c := NewCollector(isdb.ScheduleTS)
+	renamed := event(1, "news")
+	renamed.Language = "jpn"
+	old := event(1, "documentary")
+	old.Description = "documentary description"
+	old.Language = "jpn"
+	observe(t, c, section(0x50, 0, 1, 1, old), section(0x50, 1, 1, 1))
+	// The newer section renames the event and empties its description.
+	update := observe(t, c, section(0x50, 1, 1, 2, renamed))
+	for _, e := range update.Events() {
+		if e.EventID == 1 && (e.Name != "news" || e.Description != "") {
+			t.Fatalf("event = %+v", e)
+		}
+	}
+}
+
+func TestCollectorCoverageDatesLaterSubtables(t *testing.T) {
+	c := NewCollector(isdb.ScheduleTS)
+	day := testNow
+	header := func(s Section) Section {
+		s.Header.LastTableID = 0x51
+		return s
+	}
+	observe(t, c, header(section(0x50, 0, 0, 1, timedEvent(1, day.Add(time.Hour)))))
+	// 0x51 starts four days after the group's first day.
+	update := observe(t, c, header(section(0x51, 0, 0, 1, timedEvent(2, day.Add(4*24*time.Hour+2*time.Hour)))))
+	coverage := update.Coverage()
+	if len(coverage) != 1 || len(coverage[0].Segments) != 2 {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+	if got, want := coverage[0].Segments[1].StartAt, day.Add(4*24*time.Hour).UnixMilli(); got != want {
+		t.Fatalf("0x51 segment start = %d, want %d", got, want)
+	}
+}

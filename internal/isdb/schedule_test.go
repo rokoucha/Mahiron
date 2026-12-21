@@ -216,3 +216,64 @@ func TestScheduleTrackerLazyDuplicatesAndBoundedDiagnosis(t *testing.T) {
 		t.Fatalf("unbounded diagnosis: %s", diagnosis)
 	}
 }
+
+func TestScheduleTrackerBasicCoverageNeedsWholeSegments(t *testing.T) {
+	// 06:30 JST: segments 0 and 1 of today have elapsed and are not required.
+	now := time.Date(2026, 1, 1, 21, 30, 0, 0, time.UTC)
+	tracker := NewScheduleTracker[string](ScheduleTS)
+	tracker.Observe(0x50, tsHeader(0, 0x10, 1, 0x50, 1), "s0", now)
+	tracker.Observe(0x50, tsHeader(0x10, 0x10, 1, 0x50, 0), "s16", now)
+	coverage := tracker.BasicCoverage()
+	if len(coverage) != 1 || len(coverage[0]) != 1 {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+	// Segment 0 counts as ready because it elapsed, but section 1 is missing.
+	if got := coverage[0][0].Segments; len(got) != 1 || got[0] != 2 {
+		t.Fatalf("segments = %v, want [2]", got)
+	}
+	tracker.Observe(0x50, tsHeader(1, 0x10, 1, 0x50, 1), "s1", now)
+	if got := tracker.BasicCoverage()[0][0].Segments; len(got) != 2 || got[0] != 0 || got[1] != 2 {
+		t.Fatalf("segments = %v, want [0 2]", got)
+	}
+
+	// A new version drops the sections the old one sent.
+	tracker.Observe(0x50, tsHeader(0x10, 0x10, 2, 0x50, 0), "s16v2", now)
+	table := tracker.BasicCoverage()[0][0]
+	if table.Version != 2 || len(table.Segments) != 1 || table.Segments[0] != 2 {
+		t.Fatalf("table = %+v", table)
+	}
+	if len(table.Sections) != 1 || table.Sections[0].Payload != "s16v2" || table.Sections[0].Segment != 2 {
+		t.Fatalf("sections = %+v", table.Sections)
+	}
+}
+
+func TestScheduleTrackerBasicCoverageNeedsReadyGroup(t *testing.T) {
+	tracker := NewScheduleTracker[string](ScheduleTS)
+	tracker.Observe(0x50, tsHeader(0, 7, 1, 0x50, 7), "s0", fixedNow())
+	if coverage := tracker.BasicCoverage(); len(coverage) != 0 {
+		t.Fatalf("incomplete group coverage = %+v", coverage)
+	}
+	tracker.Observe(0x58, tsHeader(0, 0, 1, 0x58, 0), "extended", fixedNow())
+	if coverage := tracker.BasicCoverage(); len(coverage) != 0 {
+		t.Fatalf("extended group coverage = %+v", coverage)
+	}
+}
+
+func TestScheduleTrackerBasicCoverageWaitsForWholeGroupAfterVersionChange(t *testing.T) {
+	tracker := NewScheduleTracker[string](ScheduleTS)
+	tracker.Observe(0x50, tsHeader(0, 0, 1, 0x51, 0), "a", fixedNow())
+	tracker.Observe(0x51, tsHeader(0, 0, 1, 0x51, 0), "b", fixedNow())
+	if coverage := tracker.BasicCoverage(); len(coverage) != 1 || len(coverage[0]) != 2 {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+	// 0x50 changes; an event it dropped may have moved into 0x51, whose
+	// new version has not been seen yet.
+	tracker.Observe(0x50, tsHeader(0, 0, 2, 0x51, 0), "a2", fixedNow())
+	if coverage := tracker.BasicCoverage(); len(coverage) != 0 {
+		t.Fatalf("coverage before 0x51 was received again = %+v", coverage)
+	}
+	tracker.Observe(0x51, tsHeader(0, 0, 1, 0x51, 0), "b", fixedNow())
+	if coverage := tracker.BasicCoverage(); len(coverage) != 1 || coverage[0][0].Version != 2 {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+}

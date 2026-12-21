@@ -65,6 +65,18 @@ func TestFillEventsFromSharedPeersKeepsExistingDetails(t *testing.T) {
 	}
 }
 
+func TestFillEventsFromSharedPeersKeepsEmptyShortEventText(t *testing.T) {
+	parent, child := sharedPeerEvents()
+	child.Name, child.Language = "child title", "jpn"
+	events := []model.Event{child, parent}
+
+	fillEventsFromSharedPeers(events)
+
+	if events[0].Description != "" {
+		t.Fatalf("child description = %q, want the empty one it was sent", events[0].Description)
+	}
+}
+
 func TestFillEventsFromSharedPeersUsesOneWaySharedGraph(t *testing.T) {
 	source := model.Event{
 		Key:     model.ServiceKey{NetworkID: 1, ServiceID: 102},
@@ -98,5 +110,15 @@ func TestLowQualityEventWarning(t *testing.T) {
 	events[2].Name = "third title"
 	if got := lowQualityEventWarning(events); got != "" {
 		t.Fatalf("warning = %q, want empty", got)
+	}
+}
+
+func TestCollectionScheduleSnapshotCarriesCoverage(t *testing.T) {
+	key := model.ServiceKey{NetworkID: 1, StreamID: 2, ServiceID: 101}
+	schedule := newCollectionSchedule([]model.ServiceKey{key})
+	coverage := []model.ScheduleCoverage{{EventIDs: []uint16{1}}}
+	schedule.observe(model.ScheduleUpdate{Service: key, Coverage: func() []model.ScheduleCoverage { return coverage }}, true)
+	if got := schedule.snapshot(key, nil).Coverage; len(got) != 1 || got[0].EventIDs[0] != 1 {
+		t.Fatalf("coverage = %+v", got)
 	}
 }

@@ -14,7 +14,7 @@ func (m *Manager) UpsertPresentFollowing(ctx context.Context, snapshot model.Pre
 	for _, event := range snapshot.Events {
 		programs = append(programs, FromEvent(event))
 	}
-	return m.upsertPrograms(ctx, programs, &snapshot)
+	return m.upsertPrograms(ctx, programs, &snapshot, nil)
 }
 
 func (m *Manager) reconcilePresentFollowing(ctx context.Context, programs []*Program, snapshot *model.PresentFollowingSnapshot) ([]*Program, map[int64]bool, error) {

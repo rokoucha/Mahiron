@@ -265,6 +265,9 @@ type ScheduleUpdate struct {
 	// milliseconds, or the wall clock until the first TOT arrives.
 	ObservedAt int64
 	Events     func() []Event
+	// Coverage reports the basic table groups that arrived in full. It is
+	// evaluated on its own and does not depend on an Events call.
+	Coverage func() []ScheduleCoverage
 	// Diagnosis describes what is still missing, with bounded detail.
 	Diagnosis func() string
 }

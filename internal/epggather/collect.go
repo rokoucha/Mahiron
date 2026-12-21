@@ -176,6 +176,9 @@ func (c *collectionSchedule) snapshot(key model.ServiceKey, events []model.Event
 	if revisions := c.updates[key].Revisions; revisions != nil {
 		snapshot.Revisions = revisions()
 	}
+	if coverage := c.updates[key].Coverage; coverage != nil {
+		snapshot.Coverage = coverage()
+	}
 	return snapshot
 }
 

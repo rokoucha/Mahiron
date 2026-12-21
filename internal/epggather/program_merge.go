@@ -98,11 +98,15 @@ func fillEventFromPeers(item *model.Event, peers []*model.Event) {
 		if peer == item {
 			continue
 		}
-		if item.Name == "" && peer.Name != "" {
-			item.Name = peer.Name
-		}
-		if item.Description == "" && peer.Description != "" {
-			item.Description = peer.Description
+		// A received short event descriptor (its language is never empty)
+		// keeps its name and description even when they are empty.
+		if item.Language == "" {
+			if item.Name == "" && peer.Name != "" {
+				item.Name = peer.Name
+			}
+			if item.Description == "" && peer.Description != "" {
+				item.Description = peer.Description
+			}
 		}
 		if len(item.Genres) == 0 && len(peer.Genres) > 0 {
 			item.Genres = peer.Genres
