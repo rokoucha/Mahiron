@@ -238,3 +238,39 @@ func (r *terminalPacketInput) Read(p []byte) (int, error) {
 	}
 	return n, nil
 }
+
+func TestPacketReaderFindsPacketReadWhileProbing(t *testing.T) {
+	packet := payloadPacket(0x0100, []byte{1}, 0)
+	// The lone sync byte ends the first scan by reading up to EOF.
+	garbage := make([]byte, 4096)
+	garbage[4000] = SyncByte
+	reader := NewPacketReader(bytes.NewReader(append(garbage, packet...)))
+	got, err := reader.Next()
+	if err != nil || got.PID() != 0x0100 {
+		t.Fatalf("packet = %x, %v", got, err)
+	}
+}
+
+func TestPacketReaderBoundsBufferWithoutSync(t *testing.T) {
+	packet := payloadPacket(0x0100, []byte{1}, 0)
+	// Lone sync bytes make every probe near the end of the buffer read more.
+	sparse := make([]byte, 1<<20)
+	for i := 0; i < len(sparse); i += 101 {
+		sparse[i] = SyncByte
+	}
+	for name, garbage := range map[string][]byte{"zeros": make([]byte, 1<<20), "sparse sync bytes": sparse} {
+		t.Run(name, func(t *testing.T) {
+			reader := NewPacketReader(bytes.NewReader(append(garbage, bytes.Repeat(packet, 8)...)))
+			got, err := reader.Next()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.PID() != 0x0100 {
+				t.Fatalf("PID = %#04x, want 0x0100", got.PID())
+			}
+			if cap(reader.buf) > 64<<10 {
+				t.Fatalf("buffer grew to %d bytes", cap(reader.buf))
+			}
+		})
+	}
+}

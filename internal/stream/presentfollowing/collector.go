@@ -12,6 +12,10 @@ type Updater interface {
 	UpsertPresentFollowing(context.Context, model.PresentFollowingSnapshot) error
 }
 
+// maxTables bounds the subtables, whose keys the stream picks. A forgotten
+// one is assembled again from the next cycle.
+const maxTables = 1024
+
 type key struct {
 	service model.ServiceKey
 	tableID byte
@@ -37,6 +41,9 @@ func (c *Collector) Observe(service model.ServiceKey, tableID, version, section,
 	k := key{service, tableID}
 	t := c.tables[k]
 	if t == nil || t.version != version {
+		if t == nil && len(c.tables) >= maxTables {
+			clear(c.tables)
+		}
 		t = &subtable{version: version}
 		c.tables[k] = t
 	}

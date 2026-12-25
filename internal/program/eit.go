@@ -67,13 +67,13 @@ func (m *Manager) acceptExtended(p *Program, tables map[eitTable]model.EITRevisi
 // Provenance only orders in-flight writes. It is process-local: a restart
 // discards both the buffered snapshots and these reception generations.
 func (m *Manager) recordEIT(programs map[int64]*Program) {
-	if m.eit == nil {
+	if m.eit == nil || len(m.eit) >= maxEITStates {
 		m.eit = make(map[int64]eitState)
 	}
-	if m.eitExtended == nil {
+	if m.eitExtended == nil || len(m.eitExtended) >= maxEITStates {
 		m.eitExtended = make(map[int64]eitState)
 	}
-	if m.eitTables == nil {
+	if m.eitTables == nil || len(m.eitTables) >= maxEITStates {
 		m.eitTables = make(map[eitTable]model.EITRevision)
 	}
 	for id, p := range programs {
@@ -99,9 +99,12 @@ func (m *Manager) recordEIT(programs map[int64]*Program) {
 }
 
 func (m *Manager) UpsertSchedule(ctx context.Context, snapshot model.ScheduleSnapshot) error {
+	if ok, err := m.accepts(ctx, snapshot.Service); err != nil || !ok {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.eitTables == nil {
+	if m.eitTables == nil || len(m.eitTables) >= maxEITStates {
 		m.eitTables = make(map[eitTable]model.EITRevision)
 	}
 	for _, revision := range snapshot.Revisions {

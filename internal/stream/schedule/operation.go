@@ -46,7 +46,9 @@ func (c *Collector) ObserveBIT(section ts.Section, now time.Time, emit func(mode
 			if c.terrestrialParameters == nil {
 				c.terrestrialParameters = make(map[uint16][]operationDescriptor)
 			}
-			c.terrestrialParameters[bit.OriginalNetworkID] = descriptors
+			if !full(c.terrestrialParameters, bit.OriginalNetworkID) {
+				c.terrestrialParameters[bit.OriginalNetworkID] = descriptors
+			}
 			services := c.actualServiceList(bit.OriginalNetworkID)
 			c.mu.Unlock()
 			descriptors = append(append([]operationDescriptor(nil), descriptors...), operationDescriptor{0x41, services})
@@ -135,8 +137,10 @@ func (c *Collector) observeOperation(network uint16, descriptors []operationDesc
 		}
 		if required == nil {
 			delete(c.operations, key)
-		} else {
+		} else if !full(c.operations, key) {
 			c.operations[key] = required[media]
+		} else {
+			continue
 		}
 		for service, state := range c.services {
 			if service.NetworkID != network || service.ServiceID != sid || state.current.Events == nil {
@@ -241,8 +245,9 @@ func (c *Collector) ObserveSDT(section ts.Section, now time.Time, emit func(mode
 			if d.Tag() != ts.DescriptorTagService {
 				continue
 			}
-			if descriptor, err := ts.ParseServiceDescriptor(d); err == nil {
-				c.actualServices[operationService{sdt.OriginalNetworkID, service.ServiceID}] = descriptor.ServiceType
+			key := operationService{sdt.OriginalNetworkID, service.ServiceID}
+			if descriptor, err := ts.ParseServiceDescriptor(d); err == nil && !full(c.actualServices, key) {
+				c.actualServices[key] = descriptor.ServiceType
 			}
 		}
 	}

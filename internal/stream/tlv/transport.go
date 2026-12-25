@@ -12,6 +12,15 @@ import (
 	"github.com/21S1298001/mahiron/ts"
 )
 
+const (
+	// maxServices is the most packages a PLT can list (number_of_packages is
+	// 8 bits). MPTs of further services are ignored.
+	maxServices = 255
+	// maxServiceAssets bounds the asset locations kept of one MPT, which has
+	// at most 255 assets, normally in one location each.
+	maxServiceAssets = 512
+)
+
 // ntpPort is the UDP port of the NTP packets sent next to MMTP. They are
 // not MMTP and must not be parsed as such.
 const ntpPort = 123
@@ -178,6 +187,9 @@ func (t *tlvTransport) observeTable(key mmt.PacketKey, table mmt.Table) {
 			return
 		}
 		serviceID := mpt.ServiceID()
+		if _, known := t.mpts[serviceID]; !known && len(t.mpts) >= maxServices {
+			return
+		}
 		for asset := range t.mpts[serviceID] {
 			delete(t.owners[asset], serviceID)
 			if len(t.owners[asset]) == 0 {
@@ -187,7 +199,7 @@ func (t *tlvTransport) observeTable(key mmt.PacketKey, table mmt.Table) {
 		assets := map[mmt.PacketKey]bool{}
 		for _, asset := range mpt.Assets {
 			for _, location := range asset.Locations {
-				if asset, ok := assetKey(key.Flow, location); ok {
+				if asset, ok := assetKey(key.Flow, location); ok && len(assets) < maxServiceAssets {
 					assets[asset] = true
 				}
 			}

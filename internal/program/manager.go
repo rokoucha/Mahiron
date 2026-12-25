@@ -2,6 +2,8 @@ package program
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -9,7 +11,13 @@ import (
 	"github.com/21S1298001/mahiron/internal/observability"
 )
 
-const programEventDelay = time.Second
+const (
+	programEventDelay = time.Second
+	// maxPacedEvents is how many events may wait before the queue is drained
+	// at once: further events stop postponing the flush, and the flush stops
+	// pausing between them. Updates may arrive faster than the paced rate.
+	maxPacedEvents = 10000
+)
 
 const (
 	eventTypeCreate = "create"
@@ -28,10 +36,13 @@ type Manager struct {
 	eitExtended map[int64]eitState
 	eitTables   map[eitTable]model.EITRevision
 	store       Store
+	clockAgrees bool
+	known       func(ctx context.Context, networkID, serviceID uint16) (bool, error)
 	events      eventPublisher
 	eventMu     sync.Mutex
 	eventTimer  *time.Timer
 	eventQueue  []programEvent
+	flushing    bool
 }
 
 type programEvent struct {
@@ -62,6 +73,10 @@ func (m *Manager) UpsertEvents(ctx context.Context, events []model.Event) error 
 }
 
 func (m *Manager) UpsertPrograms(ctx context.Context, programs []*Program) error {
+	programs, err := m.dropUnknownServices(ctx, programs)
+	if err != nil || len(programs) == 0 {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.upsertPrograms(ctx, programs, nil, nil)
@@ -86,6 +101,10 @@ func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *m
 			retired[id] = true
 		}
 	}
+	// The p/f snapshot was compared above with every event it lists, so an
+	// event refused here does not count as gone from the p/f tables.
+	now := time.Now()
+	programs = m.dropTooFarAhead(programs, now)
 	source := observability.EPGMetricSource(ctx)
 	attempted := nonNilProgramCount(programs)
 	pending := make(map[int64]*Program, len(programs))
@@ -190,9 +209,11 @@ func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *m
 
 	removed := retired
 	blockedWrites := map[int64]bool{}
-	writtenByService := make(map[[2]uint16]map[int64]*Program)
+	writtenByService := make(map[serviceID]map[int64]*Program)
+	moved := make(map[serviceID]bool)
+	totals := make(map[serviceID]int)
 	for _, p := range toWrite {
-		service := [2]uint16{p.Key.NetworkID, p.Key.ServiceID}
+		service := serviceOf(p)
 		written := writtenByService[service]
 		if written == nil {
 			written = make(map[int64]*Program)
@@ -203,6 +224,29 @@ func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *m
 		old := before[p.ID]
 		if old != nil && old.StartAtOrZero() == p.StartAtOrZero() && old.DurationOrZero() == p.DurationOrZero() {
 			continue
+		}
+		if m.known != nil {
+			moved[service] = true
+			// Programs that ended long ago are history, which only the event ID
+			// and the retention period bound. A full service takes no more of
+			// them as they arrive.
+			if !isCurrent(p, now) {
+				if _, ok := totals[service]; !ok {
+					stored, err := m.store.List(ctx, Query{NetworkID: &p.Key.NetworkID, ServiceID: &p.Key.ServiceID})
+					if err != nil {
+						return err
+					}
+					totals[service] = len(stored)
+				}
+				if totals[service] >= maxServicePrograms {
+					blockedWrites[p.ID] = true
+					delete(written, p.ID)
+					continue
+				}
+				if old == nil {
+					totals[service]++
+				}
+			}
 		}
 		if p.StartAt == nil || p.DurationOrZero() <= 0 {
 			continue
@@ -263,6 +307,36 @@ func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *m
 		}
 	}
 
+	var evicted []int64
+	for service := range moved {
+		stored, err := m.store.List(ctx, Query{NetworkID: &service[0], ServiceID: &service[1]})
+		if err != nil {
+			return err
+		}
+		latest := make(map[int64]*Program, len(stored)+len(writtenByService[service]))
+		for _, p := range stored {
+			latest[p.ID] = p
+		}
+		storedIDs := make(map[int64]bool, len(stored))
+		for id := range latest {
+			storedIDs[id] = true
+		}
+		for id, p := range writtenByService[service] {
+			latest[id] = p
+		}
+		for id := range removed {
+			delete(latest, id)
+		}
+		for _, p := range excessPrograms(slices.Collect(maps.Values(latest)), now) {
+			if storedIDs[p.ID] {
+				removed[p.ID] = true
+				evicted = append(evicted, p.ID)
+			} else {
+				blockedWrites[p.ID] = true
+			}
+		}
+	}
+
 	kept := toWrite[:0]
 	for _, p := range toWrite {
 		if !removed[p.ID] && !blockedWrites[p.ID] {
@@ -289,6 +363,10 @@ func (m *Manager) upsertPrograms(ctx context.Context, programs []*Program, pf *m
 		delete(accepted, id)
 	}
 	m.recordEIT(accepted)
+	for _, id := range evicted {
+		delete(m.eit, id)
+		delete(m.eitExtended, id)
+	}
 	for _, ev := range events {
 		if !removed[ev.after.ID] && !blockedWrites[ev.after.ID] {
 			m.enqueueProgramEvent(ev.typ, ev.after)
@@ -327,6 +405,9 @@ func (m *Manager) DeleteEndedBefore(ctx context.Context, cutoff int64) error {
 		return err
 	}
 	for _, states := range []map[int64]eitState{m.eit, m.eitExtended} {
+		for _, id := range removed {
+			delete(states, id)
+		}
 		for id, state := range states {
 			if state.endAt > 0 && state.endAt < cutoff {
 				delete(states, id)
@@ -341,8 +422,12 @@ func (m *Manager) DeleteEndedBefore(ctx context.Context, cutoff int64) error {
 }
 
 // DeleteExpired deletes the programs that ended more than retentionDays
-// before now. A retentionDays of 0 or less keeps every program.
+// before now. A retentionDays of 0 or less keeps every program. Programs too
+// far ahead to be real, stored before they were refused, are deleted always.
 func (m *Manager) DeleteExpired(ctx context.Context, now time.Time, retentionDays int) error {
+	if err := m.deleteTooFarAhead(ctx, now); err != nil {
+		return err
+	}
 	if retentionDays <= 0 {
 		return nil
 	}
@@ -353,6 +438,16 @@ func (m *Manager) DeleteExpired(ctx context.Context, now time.Time, retentionDay
 func (m *Manager) ReplaceServicePrograms(ctx context.Context, networkID, serviceID uint16, from int64, programs []*Program) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// A remote relays what it received, which may be forged as well.
+	if m.known != nil {
+		now := time.Now()
+		programs = m.dropTooFarAhead(programs, now)
+		excess := make(map[*Program]bool)
+		for _, p := range excessPrograms(programs, now) {
+			excess[p] = true
+		}
+		programs = slices.DeleteFunc(programs, func(p *Program) bool { return excess[p] })
+	}
 	source := observability.EPGMetricSource(ctx)
 	attempted := nonNilProgramCount(programs)
 	beforeList, err := m.store.ListByServiceFrom(ctx, networkID, serviceID, from)
@@ -513,26 +608,45 @@ func (m *Manager) enqueueEvent(event programEvent) {
 	m.eventMu.Lock()
 	defer m.eventMu.Unlock()
 	m.eventQueue = append(m.eventQueue, event)
+	if m.flushing {
+		return
+	}
 	if m.eventTimer != nil {
-		m.eventTimer.Reset(programEventDelay)
+		if len(m.eventQueue) < maxPacedEvents {
+			m.eventTimer.Reset(programEventDelay)
+		}
 		return
 	}
 	m.eventTimer = time.AfterFunc(programEventDelay, m.flushEvents)
 }
 
+// flushEvents publishes the queue in order, including events that arrive
+// meanwhile. Only one flush runs at a time.
 func (m *Manager) flushEvents() {
 	m.eventMu.Lock()
-	queue := append([]programEvent(nil), m.eventQueue...)
-	m.eventQueue = nil
-	m.eventTimer = nil
-	m.eventMu.Unlock()
-
-	for _, event := range queue {
-		if event.typ == eventTypeRemove {
-			m.events.PublishProgramRemove(event.typ, event.removeID)
-		} else {
-			m.events.PublishProgramEvent(event.typ, &event.program.Event)
-		}
-		time.Sleep(10 * time.Millisecond)
+	defer m.eventMu.Unlock()
+	if m.flushing {
+		return
 	}
+	m.flushing = true
+	for len(m.eventQueue) > 0 {
+		queue := m.eventQueue
+		m.eventQueue = nil
+		for i, event := range queue {
+			queue[i] = programEvent{}
+			paced := len(queue)-i+len(m.eventQueue) <= maxPacedEvents
+			m.eventMu.Unlock()
+			if event.typ == eventTypeRemove {
+				m.events.PublishProgramRemove(event.typ, event.removeID)
+			} else {
+				m.events.PublishProgramEvent(event.typ, &event.program.Event)
+			}
+			if paced {
+				time.Sleep(10 * time.Millisecond)
+			}
+			m.eventMu.Lock()
+		}
+	}
+	m.flushing = false
+	m.eventTimer = nil
 }

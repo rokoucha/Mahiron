@@ -10,6 +10,10 @@ import (
 	"github.com/21S1298001/mahiron/mmt"
 )
 
+// maxFingerprints bounds the remembered sections, whose keys the stream
+// picks. Forgetting them only processes a repeated section once more.
+const maxFingerprints = 8192
+
 // sectionKey identifies a repeatedly sent section, so a section whose CRC
 // did not change since the last update is not processed again.
 type sectionKey struct {
@@ -70,6 +74,9 @@ func (s *Session) reserveSection(key sectionKey, fingerprint uint32) bool {
 	}
 	if current, ok := s.fingerprints[key]; ok && current == fingerprint {
 		return false
+	}
+	if len(s.fingerprints) >= maxFingerprints {
+		clear(s.fingerprints)
 	}
 	s.fingerprints[key] = fingerprint
 	return true

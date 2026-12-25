@@ -8,6 +8,9 @@ import (
 )
 
 func (m *Manager) UpsertPresentFollowing(ctx context.Context, snapshot model.PresentFollowingSnapshot) error {
+	if ok, err := m.accepts(ctx, snapshot.Service); err != nil || !ok {
+		return err
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	programs := make([]*Program, 0, len(snapshot.Events))

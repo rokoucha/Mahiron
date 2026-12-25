@@ -140,11 +140,38 @@ func (s *SignalingPayload) Messages() ([]Message, error) {
 // at most 4 KiB.
 const maxMessageSize = 1 << 20
 
+// maxPendingSize bounds all unfinished messages together, since the stream
+// also picks how many flows and packet IDs start one. Each counts
+// pendingOverhead on top of its data.
+const (
+	maxPendingSize  = 8 << 20
+	pendingOverhead = 256
+)
+
 // MessageAssembler joins signaling messages divided across MMTP packets,
 // tracked per IP data flow and packet_id, dropping a message with a missing
-// fragment or beyond maxMessageSize.
+// fragment or beyond maxMessageSize, and every unfinished message when they
+// exceed maxPendingSize.
 type MessageAssembler struct {
-	pending map[PacketKey]*pendingMessage
+	pending     map[PacketKey]*pendingMessage
+	pendingSize int
+}
+
+func (a *MessageAssembler) drop(key PacketKey) {
+	if pending := a.pending[key]; pending != nil {
+		a.pendingSize -= len(pending.data) + pendingOverhead
+		delete(a.pending, key)
+	}
+}
+
+// reserve accounts for n more pending bytes, dropping every unfinished
+// message first when they would exceed the limit.
+func (a *MessageAssembler) reserve(n int) {
+	if a.pendingSize+n > maxPendingSize {
+		clear(a.pending)
+		a.pendingSize = 0
+	}
+	a.pendingSize += n
 }
 
 type pendingMessage struct {
@@ -166,7 +193,7 @@ func (a *MessageAssembler) Feed(flow IPDataFlow, p *MMTPPacket) ([]Message, erro
 	pending := a.pending[key]
 	switch s.FragmentationIndicator {
 	case FragmentComplete:
-		delete(a.pending, key)
+		a.drop(key)
 		messages, err := s.Messages()
 		if err != nil {
 			return nil, err
@@ -179,6 +206,8 @@ func (a *MessageAssembler) Feed(flow IPDataFlow, p *MMTPPacket) ([]Message, erro
 		if a.pending == nil {
 			a.pending = make(map[PacketKey]*pendingMessage)
 		}
+		a.drop(key)
+		a.reserve(len(s.Data) + pendingOverhead)
 		a.pending[key] = &pendingMessage{
 			data:           append([]byte(nil), s.Data...),
 			sequenceNumber: p.PacketSequenceNumber,
@@ -186,16 +215,17 @@ func (a *MessageAssembler) Feed(flow IPDataFlow, p *MMTPPacket) ([]Message, erro
 		return nil, nil
 	}
 	// Middle or last fragment: it must directly follow the previous one.
-	if pending == nil || p.PacketSequenceNumber != pending.sequenceNumber+1 || len(pending.data)+len(s.Data) > maxMessageSize {
-		delete(a.pending, key)
+	if pending == nil || p.PacketSequenceNumber != pending.sequenceNumber+1 || len(pending.data)+len(s.Data) > maxMessageSize || a.pendingSize+len(s.Data) > maxPendingSize {
+		a.drop(key)
 		return nil, nil
 	}
+	a.pendingSize += len(s.Data)
 	pending.data = append(pending.data, s.Data...)
 	pending.sequenceNumber = p.PacketSequenceNumber
 	if s.FragmentationIndicator == FragmentMiddle {
 		return nil, nil
 	}
-	delete(a.pending, key)
+	a.drop(key)
 	joined := *s
 	joined.FragmentationIndicator = FragmentComplete
 	joined.Data = pending.data

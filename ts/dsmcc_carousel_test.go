@@ -295,3 +295,23 @@ func appendDSMCCDIIModule(body []byte, moduleID uint16, moduleSize uint32, modul
 	)
 	return append(body, moduleInfo...)
 }
+
+func TestDSMCCCarouselAllocatesOnFirstBlock(t *testing.T) {
+	allow := false
+	carousel := NewDSMCCCarousel(DSMCCCarouselLimits{CanAllocate: func(uint64) bool { return allow }})
+	carousel.ObserveDII(&DSMCCDII{BlockSize: 2, Modules: []DSMCCModuleInfo{{ModuleID: 1, ModuleSize: 2}, {ModuleID: 2, ModuleSize: 2}}})
+	ddb := &DSMCCDDB{ModuleID: 1, Data: []byte{1, 2}}
+	if _, complete, err := carousel.ObserveDDB(ddb); complete || !errors.Is(err, ErrDSMCCCarouselBudgetExceeded) {
+		t.Fatalf("refused block: complete = %v, err = %v", complete, err)
+	}
+	if got := carousel.AllocatedBytes(); got != 0 {
+		t.Fatalf("allocated %d bytes before a block was accepted", got)
+	}
+	allow = true
+	if module, complete, err := carousel.ObserveDDB(ddb); err != nil || !complete || string(module.Data) != "\x01\x02" {
+		t.Fatalf("module = %#v, complete = %v, err = %v", module, complete, err)
+	}
+	if got := carousel.AllocatedBytes(); got < 2 || got > 3 {
+		t.Fatalf("allocated bytes = %d, want the module and its block flags", got)
+	}
+}

@@ -442,8 +442,11 @@ func (s *Session) observeCodecs(table mmt.Table) {
 		}
 	}
 	s.codecMu.Lock()
+	defer s.codecMu.Unlock()
+	if _, known := s.codecs[mpt.ServiceID()]; !known && len(s.codecs) >= maxServices {
+		return
+	}
 	s.codecs[mpt.ServiceID()] = codecs
-	s.codecMu.Unlock()
 }
 
 func (s *Session) ScheduleSource() schedule.Source { return schedule.LiveSource(s.CollectSchedule) }

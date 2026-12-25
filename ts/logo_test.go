@@ -351,3 +351,42 @@ func buildCDT(t *testing.T, downloadDataID, originalNetworkID uint16, sectionNum
 	s[len(s)-1] = byte(crc)
 	return s
 }
+
+func TestDSMCCLogoCarouselBoundsMemory(t *testing.T) {
+	info := []byte("LOGO-05")
+	carousel := NewDSMCCLogoCarousel()
+	// Rounding 0xffffffff up to blocks of 2 used to overflow to zero blocks
+	// and allocate 4 GiB.
+	for _, dii := range []*DSMCCDII{
+		{BlockSize: 2, Modules: []DSMCCModuleInfo{{ModuleID: 1, ModuleSize: 0xffffffff, Info: info}}},
+		{BlockSize: 0, Modules: []DSMCCModuleInfo{{ModuleID: 1, ModuleSize: 4, Info: info}}},
+	} {
+		carousel.ObserveDII(dii)
+		if images, err := carousel.ObserveDDB(&DSMCCDDB{ModuleID: 1, Data: []byte{0}}); images != nil || err != nil {
+			t.Fatalf("images = %v, %v", images, err)
+		}
+		if len(carousel.modules) != 0 {
+			t.Fatalf("accepted module %#v", dii.Modules[0])
+		}
+	}
+
+	carousel.ObserveDII(&DSMCCDII{BlockSize: 2, Modules: []DSMCCModuleInfo{{ModuleID: 1, ModuleSize: 4, Info: info}}})
+	_, _ = carousel.ObserveDDB(&DSMCCDDB{ModuleID: 1, BlockNumber: 2, Data: []byte{0}})
+	_, _ = carousel.ObserveDDB(&DSMCCDDB{ModuleID: 1, BlockNumber: 0, Data: []byte{0, 0, 0}})
+	if got := len(carousel.modules[1].blocks); got != 0 {
+		t.Fatalf("kept %d blocks outside the module", got)
+	}
+
+	for id := range uint16(100) {
+		carousel.ObserveDII(&DSMCCDII{BlockSize: 4000, Modules: []DSMCCModuleInfo{{ModuleID: id, ModuleSize: DefaultDSMCCMaxModuleSize, Info: info}}})
+	}
+	if got := uint64(len(carousel.modules)) * DefaultDSMCCMaxModuleSize; got > DefaultDSMCCMaxInFlightBytesPerService {
+		t.Fatalf("modules announce %d bytes in total", got)
+	}
+	for id := range uint16(100) {
+		carousel.ObserveDII(&DSMCCDII{BlockSize: 1, Modules: []DSMCCModuleInfo{{ModuleID: id, ModuleSize: 1 << 16, Info: info}}})
+	}
+	if got := len(carousel.modules); got > 4 {
+		t.Fatalf("kept %d modules of 65536 blocks", got)
+	}
+}

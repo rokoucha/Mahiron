@@ -24,6 +24,43 @@ type Section struct {
 	DecodeEvents func() []model.Event
 }
 
+// maxServices bounds each map keyed by service or network, whose IDs the
+// stream picks. It is far above what the networks list in total; entries
+// beyond it are ignored.
+const maxServices = 1024
+
+// maxRetainedCost bounds the decoded sections one collection keeps, in
+// approximate bytes. A complete schedule of a satellite network takes tens
+// of MB.
+const maxRetainedCost = 128 << 20
+
+type sectionID struct{ table, section uint8 }
+
+// retainedCost estimates the memory of a decoded section. Descriptors of a
+// few bytes decode into much larger components, so those count too.
+func retainedCost(events []model.Event) int {
+	const sectionCost, eventCost, itemCost = 256, 512, 256
+	cost := sectionCost + len(events)*eventCost
+	for i := range events {
+		e := &events[i]
+		cost += len(e.Name) + len(e.Description)
+		cost += itemCost * (len(e.Genres) + len(e.Videos) + len(e.Audios) + len(e.Extended) + len(e.Related) + len(e.Parental))
+		for _, block := range e.Extended {
+			cost += len(block.Body) + itemCost/4*len(block.Items)
+			for _, item := range block.Items {
+				cost += len(item.Name) + len(item.Text)
+			}
+		}
+	}
+	return cost
+}
+
+// full reports whether adding key to m would exceed maxServices.
+func full[K comparable, V any](m map[K]V, key K) bool {
+	_, ok := m[key]
+	return !ok && len(m) >= maxServices
+}
+
 // Collector keeps the EIT reception state of one collection. It is safe for
 // concurrent use: the session goroutine observes sections while the
 // receiver evaluates the events of earlier updates.
@@ -32,6 +69,7 @@ type Collector struct {
 	source string
 
 	mu                    sync.Mutex
+	retained              int
 	services              map[model.ServiceKey]*serviceSchedule
 	pf                    map[model.ServiceKey]*model.PresentFollowing
 	operations            map[operationService]bool
@@ -44,6 +82,7 @@ type serviceSchedule struct {
 	tracker      *isdb.ScheduleTracker[[]model.Event]
 	revisions    map[uint8]model.EITRevision
 	seenVersions map[uint8]uint32
+	costs        map[sectionID]int
 	// events caches the assembled events until a section arrives.
 	events []model.Event
 	stale  bool
@@ -106,6 +145,9 @@ func (c *Collector) observePresentFollowing(section Section) (model.PresentFollo
 	defer c.mu.Unlock()
 	pf := c.pf[section.Service]
 	if pf == nil {
+		if full(c.pf, section.Service) {
+			return model.PresentFollowing{}, false
+		}
 		pf = &model.PresentFollowing{Service: section.Service}
 		c.pf[section.Service] = pf
 	}
@@ -125,9 +167,17 @@ func (c *Collector) observePresentFollowing(section Section) (model.PresentFollo
 func (c *Collector) observeSchedule(section Section, now time.Time) (model.ScheduleUpdate, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// Refuse the whole section: recording it without its events would make
+	// the schedule look complete and cancel the missing ones.
+	if c.retained >= maxRetainedCost {
+		return model.ScheduleUpdate{}, false
+	}
 	schedule := c.services[section.Service]
 	if schedule == nil {
-		schedule = &serviceSchedule{tracker: isdb.NewScheduleTracker[[]model.Event](c.system), revisions: make(map[uint8]model.EITRevision), seenVersions: make(map[uint8]uint32)}
+		if full(c.services, section.Service) {
+			return model.ScheduleUpdate{}, false
+		}
+		schedule = &serviceSchedule{tracker: isdb.NewScheduleTracker[[]model.Event](c.system), revisions: make(map[uint8]model.EITRevision), seenVersions: make(map[uint8]uint32), costs: make(map[sectionID]int)}
 		c.services[section.Service] = schedule
 	}
 	if !section.Header.CurrentNext || section.Header.Version > 31 {
@@ -160,6 +210,9 @@ func (c *Collector) observeSchedule(section Section, now time.Time) (model.Sched
 			events = section.DecodeEvents()
 		}
 		events = append([]model.Event(nil), events...)
+		id, cost := sectionID{section.TableID, section.Header.SectionNumber}, retainedCost(events)
+		c.retained += cost - schedule.costs[id]
+		schedule.costs[id] = cost
 		for i := range events {
 			if c.classify(section.TableID) == isdb.EITKindScheduleBasic {
 				events[i].EITRevision = &revision

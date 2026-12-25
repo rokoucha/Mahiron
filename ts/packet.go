@@ -1,9 +1,6 @@
 package ts
 
-import (
-	"bytes"
-	"io"
-)
+import "io"
 
 const (
 	// PacketSize is the size of an ARIB MPEG-2 TS packet in bytes.
@@ -135,13 +132,16 @@ func (pr *PacketReader) NextInto(dst []byte) (Packet, error) {
 			pr.stride = 0
 		}
 
+		scanned := len(pr.buf)
 		pos, stride, ok := pr.detectPacket()
 		if !ok {
-			if pr.readErr != nil {
+			if pr.readErr != nil && scanned == len(pr.buf) {
 				return nil, pr.readErr
 			}
-			if i := bytes.LastIndexByte(pr.buf, SyncByte); i > 0 {
-				pr.buf = pr.buf[i:]
+			// Every packet start before the last scanned stride was ruled out;
+			// keeping more would grow the buffer for as long as sync stays lost.
+			if n := scanned - packetSizeWithParity; n > 0 {
+				pr.buf = append(pr.buf[:0], pr.buf[n:]...)
 			}
 			if err := pr.fill(len(pr.buf) + minDetectBytes); err != nil && len(pr.buf) == 0 {
 				return nil, err
@@ -175,9 +175,11 @@ func (pr *PacketReader) fill(min int) error {
 	return nil
 }
 
+// detectPacket looks for a packet in what is buffered now. Probing a position
+// may read more, which is left for the next call so that a scan always ends.
 func (pr *PacketReader) detectPacket() (int, int, bool) {
 	strides := [...]int{PacketSize, packetSizeWithTimestamp, packetSizeWithParity}
-	for pos := 0; pos < len(pr.buf); pos++ {
+	for pos := range len(pr.buf) {
 		for _, stride := range strides {
 			if pr.packetReadyAt(pos, stride) {
 				return pos, stride, true

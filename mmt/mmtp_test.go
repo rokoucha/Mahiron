@@ -132,3 +132,34 @@ func feedMessages(t *testing.T, packets [][]byte) []Message {
 	}
 	return messages
 }
+
+func TestMessageAssemblerBoundsUnfinishedMessages(t *testing.T) {
+	var a MessageAssembler
+	feed := func(packetID uint16, sequence uint32, payload []byte) []Message {
+		t.Helper()
+		got, err := a.Feed(IPDataFlow{}, &MMTPPacket{PayloadType: MMTPPayloadTypeSignaling, PacketID: packetID, PacketSequenceNumber: sequence, Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for size, count := range map[int]uint16{0: 0xffff, 60000: 1000} {
+		for id := range count {
+			feed(id, 0, mmttest.SignalingPayload(FragmentFirst, 1, make([]byte, size)))
+			if a.pendingSize > maxPendingSize || len(a.pending)*pendingOverhead > maxPendingSize {
+				t.Fatalf("%d unfinished messages of %d bytes", len(a.pending), a.pendingSize)
+			}
+		}
+	}
+	feed(1, 0, mmttest.SignalingPayload(FragmentFirst, 1, []byte{1, 2}))
+	if got := feed(1, 1, mmttest.SignalingPayload(FragmentLast, 0, []byte{3})); !reflect.DeepEqual(got, []Message{{1, 2, 3}}) {
+		t.Fatalf("messages = %x after the limit was hit", got)
+	}
+	want := 0
+	for _, pending := range a.pending {
+		want += len(pending.data) + pendingOverhead
+	}
+	if a.pendingSize != want {
+		t.Fatalf("pendingSize = %d, want %d", a.pendingSize, want)
+	}
+}

@@ -42,6 +42,20 @@ type cdtModule struct {
 	data      []byte
 }
 
+// maxLogoEntries bounds each map, whose keys the stream picks. Starting over
+// only reports logos again.
+const maxLogoEntries = 8192
+
+func (a *logoAssembler) limit() {
+	ranges := 0
+	for _, r := range a.ranges {
+		ranges += len(r)
+	}
+	if ranges >= maxLogoEntries || len(a.modules) >= maxLogoEntries || len(a.emitted) >= maxLogoEntries {
+		*a = *newLogoAssembler()
+	}
+}
+
 func newLogoAssembler() *logoAssembler {
 	return &logoAssembler{
 		ranges:  map[uint16]map[logoRange]bool{},
@@ -68,6 +82,7 @@ func (a *logoAssembler) Observe(sig signal) []model.Logo {
 	if !a.accepts(sig) {
 		return nil
 	}
+	a.limit()
 	var downloadDataIDs []uint16
 	switch sig.Section.TableID() {
 	case mmt.TableIDMHCDT:

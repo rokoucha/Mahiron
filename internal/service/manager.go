@@ -373,6 +373,12 @@ func (s *Manager) SeedEventLog(ctx context.Context) error {
 	return nil
 }
 
+// HasService reports whether a scan found the service on some channel.
+func (s *Manager) HasService(ctx context.Context, networkID, serviceID uint16) (bool, error) {
+	svc, err := s.store.GetByNetworkServiceID(ctx, networkID, serviceID)
+	return svc != nil, err
+}
+
 func (s *Manager) publishServiceByKey(ctx context.Context, typ string, networkID, serviceID uint16) {
 	svc, err := s.store.GetByNetworkServiceID(ctx, networkID, serviceID)
 	if err != nil {

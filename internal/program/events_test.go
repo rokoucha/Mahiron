@@ -3,6 +3,7 @@ package program
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/21S1298001/mahiron/internal/db"
 	"github.com/21S1298001/mahiron/internal/model"
@@ -112,3 +113,30 @@ func TestProgramManagerPublishesMergedSparseUpdateEvent(t *testing.T) {
 
 // Genres omission in the Mirakurun shape is pinned by
 // TestProgramContractOmitsEmptyKeys via internal/mirakurun.
+
+type orderedEventPublisher struct{ removed chan int64 }
+
+func (p *orderedEventPublisher) PublishProgramEvent(string, *model.Event) {}
+func (p *orderedEventPublisher) PublishProgramRemove(_ string, id int64)  { p.removed <- id }
+
+func TestFlushEventsDrainsBacklogInOrder(t *testing.T) {
+	const extra = 50000
+	publisher := &orderedEventPublisher{removed: make(chan int64, maxPacedEvents+extra)}
+	m := NewManager(nil, publisher)
+	for id := range int64(maxPacedEvents + extra) {
+		m.eventQueue = append(m.eventQueue, programEvent{typ: eventTypeRemove, removeID: id})
+	}
+	go m.flushEvents()
+	// Pausing after each of these would take over 8 minutes.
+	timeout := time.After(20 * time.Second)
+	for want := range int64(extra) {
+		select {
+		case id := <-publisher.removed:
+			if id != want {
+				t.Fatalf("published %d, want %d", id, want)
+			}
+		case <-timeout:
+			t.Fatalf("only %d events published", want)
+		}
+	}
+}

@@ -67,6 +67,10 @@ type ServiceDemux struct {
 	serviceID uint16
 }
 
+// maxPrograms is far above what a stream carries. A PAT listing more is
+// ignored, because each program keeps the PIDs of its PMT.
+const maxPrograms = 1024
+
 // NewDemuxer creates an empty transport-stream demuxer.
 func NewDemuxer() *Demuxer {
 	return &Demuxer{
@@ -222,6 +226,9 @@ func (d *Demuxer) observePAT(section Section) {
 		for serviceID, pmtPID := range pat.Programs {
 			combined.Programs[serviceID] = pmtPID
 		}
+	}
+	if len(combined.Programs) > maxPrograms {
+		return
 	}
 	unchanged := samePAT(d.pat, combined)
 	d.pat = combined
