@@ -18,6 +18,8 @@ const (
 	// Keep space for signaling when a burst of DDB blocks fills the queue.
 	dataBroadcastSignalingReserve = 256
 	dataBroadcastDrainTimeout     = 2 * time.Second
+	// The stream picks the service IDs; forgetting a PMT only parses it again.
+	maxLastPMTs = 256
 )
 
 type bmlUpdate struct {
@@ -81,6 +83,9 @@ func (w *bmlWorker) observePIDSection(section ts.PIDSection) {
 		}
 		serviceID := binary.BigEndian.Uint16(section.Section[3:5])
 		if !bytes.Equal(w.lastPMT[serviceID], section.Section) && w.enqueue(update, false) {
+			if len(w.lastPMT) >= maxLastPMTs {
+				clear(w.lastPMT)
+			}
 			w.lastPMT[serviceID] = section.Section
 		}
 	case ts.TableIDDSMCCDDB:

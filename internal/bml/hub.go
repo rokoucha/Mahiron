@@ -10,7 +10,16 @@ import (
 	"github.com/21S1298001/mahiron/ts"
 )
 
-const dataBroadcastSubscriberBuffer = 64
+const (
+	dataBroadcastSubscriberBuffer = 64
+
+	// The stream picks how many services and carousels it announces. These
+	// bounds are far above what a channel carries and only keep a broken or
+	// hostile stream from exhausting memory.
+	maxServices       = 256
+	maxCarousels      = 512
+	maxAllocatedBytes = 128 << 20
+)
 
 type Hub struct {
 	observeMu   sync.Mutex
@@ -239,6 +248,61 @@ func (h *Hub) serviceLocked(serviceID uint16) *dataBroadcastService {
 	return service
 }
 
+// admitServiceLocked is serviceLocked for a service ID taken from the stream,
+// returning nil when the hub already tracks maxServices others. EITs also
+// name services of other streams, so one known only from its EIT makes room.
+func (h *Hub) admitServiceLocked(serviceID uint16) *dataBroadcastService {
+	if h.services[serviceID] == nil && len(h.services) >= maxServices {
+		for id, service := range h.services {
+			if service.pmt == nil && len(h.subs[id]) == 0 {
+				delete(h.services, id)
+				break
+			}
+		}
+		if len(h.services) >= maxServices {
+			return nil
+		}
+	}
+	return h.serviceLocked(serviceID)
+}
+
+// carouselLocked returns the carousel of a component, creating it unless the
+// hub already has maxCarousels, which bounds what DIIs announce without data.
+func (h *Hub) carouselLocked(service *dataBroadcastService, tag byte) *ts.DSMCCCarousel {
+	if carousel := service.carousels[tag]; carousel != nil {
+		return carousel
+	}
+	count := 0
+	for _, other := range h.services {
+		count += len(other.carousels)
+	}
+	if count >= maxCarousels {
+		return nil
+	}
+	carousel := h.newCarousel()
+	service.carousels[tag] = carousel
+	return carousel
+}
+
+func (h *Hub) newCarousel() *ts.DSMCCCarousel {
+	return ts.NewDSMCCCarousel(ts.DSMCCCarouselLimits{CanAllocate: h.canAllocateLocked})
+}
+
+// canAllocateLocked checks the module buffers of all carousels against
+// maxAllocatedBytes. Carousels ask only for a module's first block.
+func (h *Hub) canAllocateLocked(size uint64) bool {
+	counted := map[*ts.DSMCCCarousel]bool{}
+	for _, service := range h.services {
+		for _, carousel := range service.carousels {
+			if !counted[carousel] {
+				counted[carousel] = true
+				size += carousel.AllocatedBytes()
+			}
+		}
+	}
+	return size <= maxAllocatedBytes
+}
+
 // dataBroadcastCarouselRef identifies one service's view of a carousel PID.
 type dataBroadcastCarouselRef struct {
 	serviceID    uint16
@@ -255,10 +319,9 @@ func (h *Hub) carouselsByPIDLocked(pid uint16) []dataBroadcastCarouselRef {
 		if !ok {
 			continue
 		}
-		carousel := service.carousels[tag]
+		carousel := h.carouselLocked(service, tag)
 		if carousel == nil {
-			carousel = ts.NewDSMCCCarousel(ts.DSMCCCarouselLimits{})
-			service.carousels[tag] = carousel
+			continue
 		}
 		refs = append(refs, dataBroadcastCarouselRef{serviceID: serviceID, componentTag: tag, carousel: carousel})
 	}

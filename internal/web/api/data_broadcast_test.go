@@ -395,6 +395,9 @@ func TestGetServiceDataBroadcastModuleResourceServesDecodedPart(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/bml" || rec.Body.String() != "module" {
 		t.Fatalf("status = %d, content-type = %q, body = %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
+	if rec.Header().Get("Content-Security-Policy") != "sandbox" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("broadcast content served without isolation: %v", rec.Header())
+	}
 }
 
 func TestGetServiceDataBroadcastModuleVersionRejectsMalformedEntity(t *testing.T) {

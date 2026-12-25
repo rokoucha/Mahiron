@@ -328,3 +328,42 @@ func provisionalTestCRC32MPEG2(data []byte) uint32 {
 	}
 	return crc
 }
+
+func TestHubBoundsServicesAndModuleBuffers(t *testing.T) {
+	hub := NewHub()
+	hub.mu.Lock()
+	defer hub.mu.Unlock()
+	for id := range uint16(maxServices + 10) {
+		// Services known only from their EIT give way to later ones.
+		if hub.admitServiceLocked(id) == nil || len(hub.services) > maxServices {
+			t.Fatalf("service %d refused or %d services kept", id, len(hub.services))
+		}
+	}
+	for _, service := range hub.services {
+		service.pmt = &PMT{}
+	}
+	if hub.admitServiceLocked(maxServices+10) != nil {
+		t.Fatal("service with a PMT was dropped")
+	}
+	if hub.admitServiceLocked(maxServices+9) == nil {
+		t.Fatal("known service refused")
+	}
+	count := 0
+	for _, service := range hub.services {
+		for tag := range byte(4) {
+			carousel := hub.carouselLocked(service, tag)
+			if carousel == nil {
+				continue
+			}
+			count++
+			carousel.ObserveDII(&ts.DSMCCDII{BlockSize: 4000, Modules: []ts.DSMCCModuleInfo{{ModuleID: 1, ModuleSize: ts.DefaultDSMCCMaxModuleSize}}})
+			_, _, _ = carousel.ObserveDDB(&ts.DSMCCDDB{ModuleID: 1, Data: []byte{1}})
+		}
+	}
+	if count != maxCarousels {
+		t.Fatalf("%d carousels, want %d", count, maxCarousels)
+	}
+	if hub.canAllocateLocked(ts.DefaultDSMCCMaxModuleSize) || !hub.canAllocateLocked(0) {
+		t.Fatal("module buffers did not stop at the limit")
+	}
+}

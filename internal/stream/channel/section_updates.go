@@ -33,6 +33,10 @@ type LogoUpdater interface {
 	UpsertCommonDataAnnouncement(ctx context.Context, announcement model.CommonDataAnnouncement, channelType, channelID string) error
 }
 
+// maxEITPFFingerprints bounds the remembered sections, whose keys the stream
+// picks. Forgetting them only processes a repeated section once more.
+const maxEITPFFingerprints = 8192
+
 type eitPFSectionKey struct {
 	tableID           byte
 	serviceID         uint16
@@ -177,6 +181,9 @@ func (s *Session) reserveEITPFSection(key eitPFSectionKey, fingerprint uint32) b
 	}
 	if current, ok := s.eitPFFingerprints[key]; ok && current == fingerprint {
 		return false
+	}
+	if len(s.eitPFFingerprints) >= maxEITPFFingerprints {
+		clear(s.eitPFFingerprints)
 	}
 	s.eitPFFingerprints[key] = fingerprint
 	return true

@@ -185,6 +185,7 @@ func buildRuntime(cfg *config.Config, database *db.DB, obs observability.SetupRe
 	services := service.NewManager(serviceStore, cfg.Channels, api.NewServiceEventPublisher(apiEvents))
 
 	programs := program.NewManager(programStore, apiEvents)
+	programs.LimitToServices(services.HasService)
 
 	dataBroadcastEnabled := config.IsDataBroadcastEnabled(*cfg.System)
 	dataBroadcastStore, moduleStore, snapshotStore := openDataBroadcastStores(cfg.System)

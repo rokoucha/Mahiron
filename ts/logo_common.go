@@ -308,18 +308,28 @@ func (c *DSMCCLogoCarousel) observeDII(dii *DSMCCDII) bool {
 	}
 	accepted := false
 	for _, module := range dii.Modules {
-		if !module.IsLogoModule() {
+		if !module.IsLogoModule() || dii.BlockSize == 0 || module.ModuleSize == 0 || module.ModuleSize > DefaultDSMCCMaxModuleSize {
 			continue
 		}
 		accepted = true
 		current := c.modules[module.ModuleID]
-		if current == nil || current.downloadID != dii.DownloadID || current.info.Version != module.Version || current.info.ModuleSize != module.ModuleSize {
-			c.modules[module.ModuleID] = &dsmccLogoModuleState{
+		if current == nil || current.downloadID != dii.DownloadID || current.info.Version != module.Version || current.info.ModuleSize != module.ModuleSize || current.blockSize != dii.BlockSize {
+			next := &dsmccLogoModuleState{
 				info:       module,
 				downloadID: dii.DownloadID,
 				blockSize:  dii.BlockSize,
 				blocks:     map[uint16][]byte{},
 			}
+			// Only LOGO-00 to LOGO-05 exist, so a stream announcing more than
+			// the budget is broken or hostile; start over.
+			total := next.maxBytes()
+			for _, state := range c.modules {
+				total += state.maxBytes()
+			}
+			if total > DefaultDSMCCMaxInFlightBytesPerService {
+				clear(c.modules)
+			}
+			c.modules[module.ModuleID] = next
 		}
 	}
 	return accepted
@@ -338,11 +348,15 @@ func (c *DSMCCLogoCarousel) ObserveDDB(ddb *DSMCCDDB) ([]CommonLogoImage, error)
 	if module == nil || module.emitted || module.downloadID != ddb.DownloadID || module.info.Version != ddb.ModuleVersion {
 		return nil, nil
 	}
+	if int(ddb.BlockNumber) >= module.blockCount() || len(ddb.Data) > int(module.blockSize) {
+		return nil, nil
+	}
 	module.blocks[ddb.BlockNumber] = append([]byte(nil), ddb.Data...)
 	data, ok := module.assemble()
 	if !ok {
 		return nil, nil
 	}
+	module.blocks = map[uint16][]byte{}
 	images, err := ParseLogoDataModule(data)
 	if err != nil {
 		return nil, err
@@ -359,11 +373,19 @@ func (c *DSMCCLogoCarousel) ObserveDDB(ddb *DSMCCDDB) ([]CommonLogoImage, error)
 	return images, nil
 }
 
+// maxBytes is about what the module takes with every block stored: blocks may
+// be a single byte, so their map entries count too.
+func (m *dsmccLogoModuleState) maxBytes() int {
+	const blockOverhead = 64
+	return int(m.info.ModuleSize) + m.blockCount()*blockOverhead
+}
+
+func (m *dsmccLogoModuleState) blockCount() int {
+	return (int(m.info.ModuleSize) + int(m.blockSize) - 1) / int(m.blockSize)
+}
+
 func (m *dsmccLogoModuleState) assemble() ([]byte, bool) {
-	if m.blockSize == 0 {
-		return nil, false
-	}
-	blockCount := int((m.info.ModuleSize + uint32(m.blockSize) - 1) / uint32(m.blockSize))
+	blockCount := m.blockCount()
 	if len(m.blocks) < blockCount {
 		return nil, false
 	}

@@ -174,6 +174,7 @@ func (h *Handler) GetServiceDataBroadcastModuleRaw(ctx context.Context, params a
 		}
 		return err
 	}
+	setUntrustedContentHeaders(w)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", module.ETag)
 	if value, ok := params.IfNoneMatch.Get(); ok && etagMatches(value, module.ETag) {
@@ -197,6 +198,7 @@ func (h *Handler) GetServiceDataBroadcastModuleResource(ctx context.Context, par
 		}
 		return err
 	}
+	setUntrustedContentHeaders(w)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	w.Header().Set("ETag", module.ETag)
 	if value, ok := params.IfNoneMatch.Get(); ok && etagMatches(value, module.ETag) {
@@ -217,6 +219,15 @@ func (h *Handler) GetServiceDataBroadcastModuleResource(ctx context.Context, par
 	}
 	w.WriteHeader(http.StatusNotFound)
 	return nil
+}
+
+// setUntrustedContentHeaders keeps broadcast bytes from running as script in
+// this origin, which would reach the whole API: the broadcaster picks the
+// Content-Type, so a module can hold an HTML or SVG document. Clients that
+// fetch the bytes are not affected.
+func setUntrustedContentHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", "sandbox")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 }
 
 func writeModuleDecodeError(w http.ResponseWriter, err error) error {

@@ -131,7 +131,11 @@ func (h *Hub) observePMT(section ts.PIDSection) {
 		return int(a.ComponentTag) - int(b.ComponentTag)
 	})
 	h.mu.Lock()
-	service := h.serviceLocked(pmt.ProgramNumber)
+	service := h.admitServiceLocked(pmt.ProgramNumber)
+	if service == nil {
+		h.mu.Unlock()
+		return
+	}
 	pmtSection := string(section.Section)
 	if service.pmtSection == pmtSection {
 		h.mu.Unlock()
@@ -166,9 +170,7 @@ func (h *Hub) observePMT(section ts.PIDSection) {
 		}
 	}
 	for _, component := range components {
-		if service.carousels[component.ComponentTag] == nil {
-			service.carousels[component.ComponentTag] = ts.NewDSMCCCarousel(ts.DSMCCCarouselLimits{})
-		}
+		h.carouselLocked(service, component.ComponentTag)
 	}
 	event := Event{Type: "pmt", PMT: clonePMT(service.pmt)}
 	h.broadcastLocked(pmt.ProgramNumber, event)
@@ -482,7 +484,11 @@ func (h *Hub) observeEIT(section ts.Section) {
 		RawSectionHex: hex.EncodeToString(section),
 	}
 	h.mu.Lock()
-	service := h.serviceLocked(eit.ServiceID)
+	service := h.admitServiceLocked(eit.ServiceID)
+	if service == nil {
+		h.mu.Unlock()
+		return
+	}
 	service.programInfo = info
 	h.broadcastLocked(eit.ServiceID, Event{Type: "programInfo", ProgramInfo: cloneProgramInfo(info)})
 	h.mu.Unlock()

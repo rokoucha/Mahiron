@@ -7,6 +7,10 @@ import "context"
 func (m *Manager) RemovePrograms(ctx context.Context, ids []int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.removePrograms(ctx, ids)
+}
+
+func (m *Manager) removePrograms(ctx context.Context, ids []int64) error {
 	existing, err := m.store.ListByIDs(ctx, ids)
 	if err != nil {
 		return err

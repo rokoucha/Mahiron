@@ -17,6 +17,10 @@ type DSMCCCarouselLimits struct {
 	MaxModuleSize     uint32
 	MaxCompletedBytes uint64
 	MaxInFlightBytes  uint64
+	// CanAllocate, when set, is asked before a module's buffers of size bytes
+	// are allocated. Blocks are ignored while it refuses, so the module can
+	// still complete on a later round.
+	CanAllocate func(size uint64) bool
 }
 
 func (l DSMCCCarouselLimits) withDefaults() DSMCCCarouselLimits {
@@ -83,6 +87,9 @@ type dsmccModuleState struct {
 	info       DSMCCModuleInfo
 	downloadID uint32
 	blockSize  uint16
+	blockCount int
+	// data and received are allocated by the first block: a DII announces far
+	// more bytes than it carries.
 	data       []byte
 	received   []bool
 	count      int
@@ -144,8 +151,7 @@ func (c *DSMCCCarousel) ObserveDII(dii *DSMCCDII) []DSMCCModuleInfo {
 			info:       cloneDSMCCModuleInfo(module),
 			downloadID: dii.DownloadID,
 			blockSize:  dii.BlockSize,
-			data:       make([]byte, module.ModuleSize),
-			received:   make([]bool, blockCount),
+			blockCount: blockCount,
 			generation: c.generation,
 		}
 		c.inFlightBytes += uint64(module.ModuleSize)
@@ -211,7 +217,7 @@ func (c *DSMCCCarousel) announcements(includeData bool) []DSMCCModuleAnnouncemen
 		if includeData && state.completed {
 			module.Data = append([]byte(nil), state.data...)
 		}
-		announcement := DSMCCModuleAnnouncement{Module: module, Complete: state.completed, ReceivedBlocks: state.count, TotalBlocks: len(state.received)}
+		announcement := DSMCCModuleAnnouncement{Module: module, Complete: state.completed, ReceivedBlocks: state.count, TotalBlocks: state.blockCount}
 		if state.completed {
 			announcement.TotalBlocks = state.count
 		}
@@ -235,13 +241,17 @@ func (c *DSMCCCarousel) ObserveDDBWithResult(ddb *DSMCCDDB) (*DSMCCModule, bool,
 		return nil, false, DSMCCDDBIgnored, nil
 	}
 	blockNumber := int(ddb.BlockNumber)
-	if blockNumber >= len(state.received) {
+	if blockNumber >= state.blockCount {
 		return nil, false, DSMCCDDBIgnored, nil
+	}
+	if state.data == nil {
+		if !c.canAllocate(int(state.info.ModuleSize) + state.blockCount) {
+			return nil, false, DSMCCDDBIgnored, ErrDSMCCCarouselBudgetExceeded
+		}
+		state.data = make([]byte, state.info.ModuleSize)
+		state.received = make([]bool, state.blockCount)
 	}
 	off := blockNumber * int(state.blockSize)
-	if off >= len(state.data) {
-		return nil, false, DSMCCDDBIgnored, nil
-	}
 	end := off + len(ddb.Data)
 	if end > len(state.data) {
 		end = len(state.data)
@@ -252,7 +262,7 @@ func (c *DSMCCCarousel) ObserveDDBWithResult(ddb *DSMCCDDB) (*DSMCCModule, bool,
 		state.count++
 	}
 	copy(state.data[off:end], ddb.Data[:end-off])
-	if state.count < len(state.received) {
+	if state.count < state.blockCount {
 		if duplicate {
 			return nil, false, DSMCCDDBDuplicate, nil
 		}
@@ -303,10 +313,9 @@ func (c *DSMCCCarousel) Invalidate(moduleID uint16, downloadID uint32, version b
 	if state == nil || !state.completed || state.downloadID != downloadID || state.info.Version != version || state.blockSize == 0 {
 		return false
 	}
-	blockCount := int((state.info.ModuleSize + uint32(state.blockSize) - 1) / uint32(state.blockSize))
 	c.completedBytes -= uint64(len(state.data))
-	state.data = make([]byte, state.info.ModuleSize)
-	state.received = make([]bool, blockCount)
+	state.data = nil
+	state.received = nil
 	state.count = 0
 	state.completed = false
 	c.generation++
@@ -345,9 +354,12 @@ func (c *DSMCCCarousel) Restore(module DSMCCModule) bool {
 	if state == nil || state.completed || state.downloadID != module.DownloadID || state.info.Version != module.Version || state.info.ModuleSize != module.Size || uint32(len(module.Data)) != module.Size {
 		return false
 	}
+	if state.data == nil && !c.canAllocate(int(module.Size)) {
+		return false
+	}
 	state.data = append(state.data[:0], module.Data...)
 	state.received = nil
-	state.count = int((state.info.ModuleSize + uint32(state.blockSize) - 1) / uint32(state.blockSize))
+	state.count = state.blockCount
 	state.completed = true
 	c.inFlightBytes -= uint64(state.info.ModuleSize)
 	c.completedBytes += uint64(state.info.ModuleSize)
@@ -371,6 +383,19 @@ func (c *DSMCCCarousel) Modules() []DSMCCModule {
 		return int(a.ModuleID) - int(b.ModuleID)
 	})
 	return result
+}
+
+func (c *DSMCCCarousel) canAllocate(size int) bool {
+	return c.limits.CanAllocate == nil || c.limits.CanAllocate(uint64(size))
+}
+
+// AllocatedBytes returns the size of the module buffers currently held.
+func (c *DSMCCCarousel) AllocatedBytes() uint64 {
+	var total uint64
+	for _, state := range c.modules {
+		total += uint64(len(state.data) + len(state.received))
+	}
+	return total
 }
 
 func (c *DSMCCCarousel) CompletedBytes() uint64 {
