@@ -434,6 +434,15 @@ func preserveServiceLogoMetadata(svc *Service, existing map[model.ServiceKey]mod
 	}
 }
 
+func (s *sqliteStore) MoveServices(ctx context.Context, from, to ChannelKey) error {
+	if err := s.wq.MoveServicesToChannel(ctx, gen.MoveServicesToChannelParams{
+		ToType: to.Type, ToID: to.ID, FromType: from.Type, FromID: from.ID,
+	}); err != nil {
+		return fmt.Errorf("move services from %s/%s to %s/%s: %w", from.Type, from.ID, to.Type, to.ID, err)
+	}
+	return nil
+}
+
 func (s *sqliteStore) PruneChannels(ctx context.Context, active []ChannelKey) (err error) {
 	allowed := make(map[ChannelKey]struct{}, len(active))
 	for _, key := range active {

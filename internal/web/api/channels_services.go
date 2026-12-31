@@ -16,7 +16,7 @@ import (
 
 func (h *Handler) GetChannels(ctx context.Context, params apigen.GetChannelsParams) (apigen.GetChannelsRes, error) {
 	channels := h.serviceManager.GetChannels()
-	items, err := apiChannels(ctx, h, filterChannels(channels, params.Type, params.Channel, params.Name))
+	items, err := apiChannels(ctx, h, channels, params.Type, params.Channel, params.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -26,9 +26,7 @@ func (h *Handler) GetChannels(ctx context.Context, params apigen.GetChannelsPara
 
 func (h *Handler) GetChannelsByType(ctx context.Context, params apigen.GetChannelsByTypeParams) (apigen.GetChannelsByTypeRes, error) {
 	channels := h.serviceManager.GetChannels()
-	filtered := make(config.ChannelsConfig, 0, len(channels))
-	filtered = append(filtered, filterChannels(channels, apigen.NewOptString(params.Type), params.Channel, params.Name)...)
-	items, err := apiChannels(ctx, h, filtered)
+	items, err := apiChannels(ctx, h, channels, apigen.NewOptString(params.Type), params.Channel, params.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +39,12 @@ func (h *Handler) GetChannel(ctx context.Context, params apigen.GetChannelParams
 	if channel == nil {
 		return notFound("channel not found"), nil
 	}
-	return apiChannelWithServices(ctx, h, *channel)
+	result, err := apiChannelWithServices(ctx, h, *channel)
+	if err != nil {
+		return nil, err
+	}
+	answerAs(result, config.ChannelAlias{Type: params.Type, Channel: params.Channel})
+	return result, nil
 }
 
 func (h *Handler) GetServices(ctx context.Context, params apigen.GetServicesParams) (apigen.GetServicesRes, error) {
@@ -49,8 +52,20 @@ func (h *Handler) GetServices(ctx context.Context, params apigen.GetServicesPara
 	if err != nil {
 		return nil, err
 	}
-	filtered := filterServices(services, params)
-	res := apigen.GetServicesOKApplicationJSON(apiServices(h, filtered, true))
+	channels := h.serviceManager.GetChannels()
+	res := make(apigen.GetServicesOKApplicationJSON, 0, len(services))
+	for _, svc := range services {
+		if !matchesService(svc, params) {
+			continue
+		}
+		pair, ok := requestedChannel(channels, svc.ChannelType, svc.ChannelId, params.ChannelType, params.ChannelChannel)
+		if !ok {
+			continue
+		}
+		item := apiService(h, svc, true)
+		answerServiceAs(item, pair)
+		res = append(res, *item)
+	}
 	return &res, nil
 }
 
@@ -66,29 +81,33 @@ func (h *Handler) GetService(ctx context.Context, params apigen.GetServiceParams
 }
 
 func (h *Handler) GetServicesByChannel(ctx context.Context, params apigen.GetServicesByChannelParams) (apigen.GetServicesByChannelRes, error) {
-	if h.serviceManager.GetChannel(params.Type, params.Channel) == nil {
+	channel := h.serviceManager.GetChannel(params.Type, params.Channel)
+	if channel == nil {
 		return notFound("channel not found"), nil
 	}
-	services, err := h.serviceManager.GetServicesByChannel(ctx, params.Type, params.Channel)
+	services, err := h.serviceManager.GetServicesByChannel(ctx, channel.Type, channel.Channel)
 	if err != nil {
 		return nil, err
 	}
-	res := apigen.GetServicesByChannelOKApplicationJSON(apiServices(h, services, true))
+	res := apigen.GetServicesByChannelOKApplicationJSON(apiServicesAs(h, services, config.ChannelAlias{Type: params.Type, Channel: params.Channel}))
 	return &res, nil
 }
 
 func (h *Handler) GetServiceByChannel(ctx context.Context, params apigen.GetServiceByChannelParams) (apigen.GetServiceByChannelRes, error) {
-	if h.serviceManager.GetChannel(params.Type, params.Channel) == nil {
+	channel := h.serviceManager.GetChannel(params.Type, params.Channel)
+	if channel == nil {
 		return notFound("channel not found"), nil
 	}
-	svc, err := h.serviceManager.GetServiceByChannelAndId(ctx, params.Type, params.Channel, strconv.FormatInt(params.ID, 10))
+	svc, err := h.serviceManager.GetServiceByChannelAndId(ctx, channel.Type, channel.Channel, strconv.FormatInt(params.ID, 10))
 	if err != nil {
 		return nil, err
 	}
 	if svc == nil {
 		return notFound("service not found"), nil
 	}
-	return apiService(h, svc, true), nil
+	item := apiService(h, svc, true)
+	answerServiceAs(item, config.ChannelAlias{Type: params.Type, Channel: params.Channel})
+	return item, nil
 }
 
 func (h *Handler) GetLogoImage(ctx context.Context, params apigen.GetLogoImageParams) (apigen.GetLogoImageRes, error) {
@@ -124,62 +143,79 @@ func logoETag(data []byte) string {
 	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
-func apiChannels(ctx context.Context, h *Handler, channels config.ChannelsConfig) ([]apigen.Channel, error) {
+func apiChannels(ctx context.Context, h *Handler, channels config.ChannelsConfig, wantType, wantID, wantName apigen.OptString) ([]apigen.Channel, error) {
 	grouped, err := h.serviceManager.GetServicesGroupedByChannel(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]apigen.Channel, len(channels))
-	for i, channel := range channels {
+	result := make([]apigen.Channel, 0, len(channels))
+	for _, channel := range channels {
+		pair, ok := requestedChannel(channels, channel.Type, channel.Channel, wantType, wantID)
+		if !ok || channel.Name != wantName.Or(channel.Name) {
+			continue
+		}
 		item := apiChannelWithoutServices(h, channel)
+		answerAs(item, pair)
 		key := service.ChannelKey{Type: channel.Type, ID: channel.Channel}
 		item.Services = apiServices(h, grouped[key], false)
-		result[i] = *item
+		result = append(result, *item)
 	}
 	return result, nil
 }
 
-func filterChannels(channels config.ChannelsConfig, channelType apigen.OptString, channelId apigen.OptString, name apigen.OptString) config.ChannelsConfig {
-	filtered := make(config.ChannelsConfig, 0, len(channels))
-	for _, channel := range channels {
-		if value, ok := channelType.Get(); ok && channel.Type != value {
-			continue
-		}
-		if value, ok := channelId.Get(); ok && channel.Channel != value {
-			continue
-		}
-		if value, ok := name.Get(); ok && channel.Name != value {
-			continue
-		}
-		filtered = append(filtered, channel)
+// requestedChannel matches a channel against the type and ID a request asks
+// for and returns the pair to answer with. Clients drop answers that do not
+// repeat the pair they asked for, so an alias is answered with the alias.
+func requestedChannel(channels config.ChannelsConfig, channelType, channelID string, wantType, wantID apigen.OptString) (config.ChannelAlias, bool) {
+	matches := func(pair config.ChannelAlias) bool {
+		return pair.Type == wantType.Or(pair.Type) && pair.Channel == wantID.Or(pair.Channel)
 	}
-	return filtered
+	if pair := (config.ChannelAlias{Type: channelType, Channel: channelID}); matches(pair) {
+		return pair, true
+	}
+	for _, alias := range channels.AliasesOf(channelType, channelID) {
+		if matches(alias) {
+			return alias, true
+		}
+	}
+	return config.ChannelAlias{}, false
 }
 
-func filterServices(services []*service.Service, params apigen.GetServicesParams) []*service.Service {
-	filtered := make([]*service.Service, 0, len(services))
-	for _, service := range services {
-		if value, ok := params.ServiceId.Get(); ok && int(service.Key.ServiceID) != value {
-			continue
-		}
-		if value, ok := params.NetworkId.Get(); ok && int(service.Key.NetworkID) != value {
-			continue
-		}
-		if value, ok := params.Name.Get(); ok && service.Name != value {
-			continue
-		}
-		if value, ok := params.Type.Get(); ok && int(service.Type) != value {
-			continue
-		}
-		if value, ok := params.ChannelType.Get(); ok && service.ChannelType != value {
-			continue
-		}
-		if value, ok := params.ChannelChannel.Get(); ok && service.ChannelId != value {
-			continue
-		}
-		filtered = append(filtered, service)
+// answerAs replaces the type and channel of an API channel with the pair the
+// request asked for.
+func answerAs(channel *apigen.Channel, pair config.ChannelAlias) {
+	channel.Type, channel.Channel = pair.Type, pair.Channel
+}
+
+func apiServicesAs(h *Handler, services []*service.Service, pair config.ChannelAlias) []apigen.Service {
+	result := apiServices(h, services, true)
+	for i := range result {
+		answerServiceAs(&result[i], pair)
 	}
-	return filtered
+	return result
+}
+
+func answerServiceAs(svc *apigen.Service, pair config.ChannelAlias) {
+	if channel, ok := svc.Channel.Get(); ok {
+		answerAs(&channel, pair)
+		svc.Channel.SetTo(channel)
+	}
+}
+
+func matchesService(service *service.Service, params apigen.GetServicesParams) bool {
+	if value, ok := params.ServiceId.Get(); ok && int(service.Key.ServiceID) != value {
+		return false
+	}
+	if value, ok := params.NetworkId.Get(); ok && int(service.Key.NetworkID) != value {
+		return false
+	}
+	if value, ok := params.Name.Get(); ok && service.Name != value {
+		return false
+	}
+	if value, ok := params.Type.Get(); ok && int(service.Type) != value {
+		return false
+	}
+	return true
 }
 
 func apiChannelWithServices(ctx context.Context, h *Handler, channel config.ChannelConfig) (*apigen.Channel, error) {

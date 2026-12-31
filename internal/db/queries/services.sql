@@ -108,6 +108,10 @@ LEFT JOIN epg_service_status epg
 -- name: DeleteServicesByChannel :exec
 DELETE FROM services WHERE channel_type = ? AND channel_id = ?;
 
+-- name: MoveServicesToChannel :exec
+UPDATE services SET channel_type = sqlc.arg(to_type), channel_id = sqlc.arg(to_id)
+WHERE channel_type = sqlc.arg(from_type) AND channel_id = sqlc.arg(from_id);
+
 -- name: UpsertService :exec
 INSERT INTO services (id, service_id, network_id, transport_stream_id, name, provider_name, type, running_status, free_ca, eit_schedule_flag, eit_present_following, logo_id, logo_version, logo_download_data_id, simple_logo, remote_control_key_id, channel_type, channel_id)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

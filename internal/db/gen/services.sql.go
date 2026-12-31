@@ -701,6 +701,28 @@ func (q *Queries) ListServices(ctx context.Context) ([]ListServicesRow, error) {
 	return items, nil
 }
 
+const moveServicesToChannel = `-- name: MoveServicesToChannel :exec
+UPDATE services SET channel_type = ?1, channel_id = ?2
+WHERE channel_type = ?3 AND channel_id = ?4
+`
+
+type MoveServicesToChannelParams struct {
+	ToType   string `json:"to_type"`
+	ToID     string `json:"to_id"`
+	FromType string `json:"from_type"`
+	FromID   string `json:"from_id"`
+}
+
+func (q *Queries) MoveServicesToChannel(ctx context.Context, arg MoveServicesToChannelParams) error {
+	_, err := q.db.ExecContext(ctx, moveServicesToChannel,
+		arg.ToType,
+		arg.ToID,
+		arg.FromType,
+		arg.FromID,
+	)
+	return err
+}
+
 const setEPGAttempt = `-- name: SetEPGAttempt :exec
 INSERT INTO epg_service_status (network_id, service_id, last_attempt_at, last_error)
 VALUES (?, ?, ?, ?)
