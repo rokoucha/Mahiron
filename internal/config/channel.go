@@ -3,6 +3,7 @@ package config
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 
@@ -35,7 +36,15 @@ type ChannelConfig struct {
 	Polarity    *string        `json:"polarity,omitempty"`  // deprecated
 
 	// Mahiron extension
-	Routes []ChannelRouteConfig `json:"routes,omitempty"`
+	Routes  []ChannelRouteConfig `json:"routes,omitempty"`
+	Aliases []ChannelAlias       `json:"aliases,omitempty"`
+}
+
+// ChannelAlias is another type and channel API clients can use for a channel,
+// such as the ones it had before it was renamed.
+type ChannelAlias struct {
+	Type    string `json:"type"`
+	Channel string `json:"channel"`
 }
 
 type ChannelRouteConfig struct {
@@ -170,7 +179,63 @@ func LoadAndParseChannelsConfig(filePath string) (ChannelsConfig, error) {
 		}
 	}
 
+	if err := validateAliases(config); err != nil {
+		return nil, err
+	}
 	return config, nil
+}
+
+// validateAliases requires every alias to name one channel only. Disabled
+// channels count too, so enabling one never takes an alias over. Entries that
+// split a channel by serviceId may repeat its aliases.
+func validateAliases(channels ChannelsConfig) error {
+	owners := make(map[ChannelAlias]ChannelAlias)
+	for _, channel := range channels {
+		key := ChannelAlias{Type: channel.Type, Channel: channel.Channel}
+		owners[key] = key
+	}
+	for _, channel := range channels {
+		key := ChannelAlias{Type: channel.Type, Channel: channel.Channel}
+		for _, alias := range channel.Aliases {
+			if alias.Type == "" || alias.Channel == "" {
+				return errors.New("alias type and channel are required")
+			}
+			if owner, ok := owners[alias]; ok && (owner != key || alias == key) {
+				return fmt.Errorf("alias %s/%s of %s/%s is already used by %s/%s", alias.Type, alias.Channel, key.Type, key.Channel, owner.Type, owner.Channel)
+			}
+			owners[alias] = key
+		}
+	}
+	return nil
+}
+
+// Find returns the enabled channel with the type and channel, or the one that
+// has them as an alias.
+func (c ChannelsConfig) Find(channelType, channel string) *ChannelConfig {
+	for i := range c {
+		if !IsChannelDisabled(c[i]) && c[i].Type == channelType && c[i].Channel == channel {
+			return &c[i]
+		}
+	}
+	for i := range c {
+		if !IsChannelDisabled(c[i]) && slices.Contains(c[i].Aliases, ChannelAlias{Type: channelType, Channel: channel}) {
+			// A channel split by serviceId is always its first entry.
+			return c.Find(c[i].Type, c[i].Channel)
+		}
+	}
+	return nil
+}
+
+// AliasesOf returns the aliases of a channel, collected from every enabled
+// entry since a channel can be split by serviceId.
+func (c ChannelsConfig) AliasesOf(channelType, channel string) []ChannelAlias {
+	var aliases []ChannelAlias
+	for _, entry := range c {
+		if !IsChannelDisabled(entry) && entry.Type == channelType && entry.Channel == channel {
+			aliases = append(aliases, entry.Aliases...)
+		}
+	}
+	return aliases
 }
 
 func normalizeRoutes(channel ChannelConfig) ([]ChannelRouteConfig, error) {
@@ -223,6 +288,7 @@ func (c ChannelConfig) RouteChannelConfig(route ChannelRouteConfig) ChannelConfi
 	routeChannel.Transport = c.RouteTransport(route)
 	routeChannel.IsDisabled = route.IsDisabled
 	routeChannel.Routes = nil
+	routeChannel.Aliases = nil
 	return routeChannel
 }
 

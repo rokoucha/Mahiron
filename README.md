@@ -94,6 +94,10 @@ EPG受信はスキャン・ロゴ取得などと `maxConcurrentJobs` の共通�
   - ストリームのAPIに `transport=ts` か `transport=tlv` を付けると、その形式だけを使います。M3Uと `lineup.json` のURLは、両方の形式があるチャンネルでTSを指定します
   - TLVの経路があるチャンネルでは、サービス、番組情報、ロゴをTLVだけから集めます。TSの経路でも、サービスと番組のIDがTLVと同じである必要があります
   - リモートのMahironへは `transport` を伝えません。リモート側でTLVとTSを混ぜたチャンネルは、経路に書いた形式と違う形式で届いて失敗することがあります
+  - 種類や番号を変えたチャンネルを以前の名前でも使えるようにする設定フィールド(`aliases`)を追加しています
+    - `/api/channels/{type}/{channel}` 以下と、`/api/channels`・`/api/services` の種類や番号での絞り込みは別名でも使え、応答にも別名を返します。絞り込まない一覧には本来の名前だけが出ます
+    - `/api/tuners` とイベントには本来の名前と、実際に受信している経路(`tunedChannel*`)の名前が出ます
+    - 起動時に、別名で保存されているサービスを本来の名前のチャンネルへ移します
 - チューナー設定(`tuners.yml`)はリモートMirakurunを除いて互換です
 - サーバー設定(`server.yml`)は非互換です
 - リモートMirakurun機能はありませんが、Mirakurun互換サーバーに接続する機能があります(`remotes.yml`)
