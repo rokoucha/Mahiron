@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/21S1298001/mahiron/internal/config"
 	"github.com/21S1298001/mahiron/internal/isdb"
 	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/stream/fanout"
@@ -138,6 +139,9 @@ func (s *Session) newRawEngine(onEmpty func()) *fanout.Engine[signal] {
 func (s *Session) newDecodedEngine() *fanout.Engine[signal] {
 	return fanout.New[signal](newTransport(), s.subscribeDecoded, nil).WithMetricLabels(s.typ, s.channel)
 }
+
+// Transport reports the format of the session's streams.
+func (s *Session) Transport() string { return config.TransportTLV }
 
 // Type reports the public channel type this session was created for.
 func (s *Session) Type() string { return s.typ }

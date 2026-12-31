@@ -18,7 +18,7 @@ func NewLogoGatherAdapter(manager *Manager) *LogoGatherAdapter {
 }
 
 func (a *LogoGatherAdapter) ObserveLogos(ctx context.Context, channelType, channelID string, observe func(model.Logo) error) error {
-	session, err := a.manager.GetOrCreateWait(ctx, channelType, channelID)
+	session, err := a.manager.getOrCreateSignaling(ctx, channelType, channelID, true)
 	if err != nil {
 		return err
 	}
@@ -49,15 +49,7 @@ func (a *ServiceScanAdapter) ScanServices(scanCtx, acquireCtx context.Context, c
 	if services, handled, err := a.manager.scanRemoteServices(scanCtx, channelType, channelID); handled {
 		return services, err
 	}
-	var (
-		session Session
-		err     error
-	)
-	if wait {
-		session, err = a.manager.GetOrCreateWait(acquireCtx, channelType, channelID)
-	} else {
-		session, err = a.manager.GetOrCreate(acquireCtx, channelType, channelID)
-	}
+	session, err := a.manager.getOrCreateSignaling(acquireCtx, channelType, channelID, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -80,8 +72,8 @@ func (a *EPGGatherAdapter) HasSession(channelType, channelID string) bool {
 	return a.manager.HasSession(channelType, channelID)
 }
 
-// StoredEPG follows session construction: TLV always collects live signaling,
-// while TS uses stored programs only when all enabled routes are remote.
+// StoredEPG follows session construction: a channel with TLV always collects
+// its live signaling, while TS uses stored programs only when all enabled routes are remote.
 func (a *EPGGatherAdapter) StoredEPG(channelType, channelID string) bool {
 	return a.manager.sources.StoredEPG(channelType, channelID)
 }
@@ -92,7 +84,7 @@ func (a *EPGGatherAdapter) OpenSchedule(ctx context.Context, channelType, channe
 			return a.manager.sources.ListStoredPrograms(ctx, channelType, channelID, nid, sid)
 		}), nil
 	}
-	session, err := a.manager.getOrCreate(ctx, channelType, channelID, a.WaitForTuner)
+	session, err := a.manager.getOrCreateSignaling(ctx, channelType, channelID, a.WaitForTuner)
 	if err != nil {
 		return schedule.Source{}, err
 	}
@@ -106,5 +98,5 @@ func (a *EPGGatherAdapter) OpenSchedule(ctx context.Context, channelType, channe
 }
 
 func (a *EPGGatherAdapter) CheckAvailable(ctx context.Context, channelType, channelID string) error {
-	return a.manager.CheckAvailable(ensureUserContext(ctx, channelType, channelID), channelType, channelID)
+	return a.manager.CheckAvailable(ensureUserContext(ctx, channelType, channelID), channelType, channelID, a.manager.sources.SignalingTransport(channelType, channelID))
 }

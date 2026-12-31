@@ -908,3 +908,48 @@ func (d *passthroughDescrambler) Descramble(_ context.Context, src io.Reader, ds
 	_, err := io.Copy(dst, src)
 	return err
 }
+
+// eventRemoteClient keeps sending PAT, PMT and the present event 9 of 101.
+type eventRemoteClient struct{ blockingRemoteClient }
+
+func (eventRemoteClient) ChannelStream(ctx context.Context, _, _ string, _ bool, dst io.Writer) error {
+	for counter := byte(0); ctx.Err() == nil; counter++ {
+		for _, packet := range [][]byte{
+			streamSectionPackets(0, streamBuildPAT(1, 101, 0x100), counter),
+			streamSectionPackets(0x100, streamBuildDataBroadcastPMT(101, 0x200, 0x40), counter),
+			streamSectionPackets(0x12, streamBuildEIT(ts.TableIDEITPF0, epgClockTestKey{networkID: 1, serviceID: 101}, 9), counter),
+		} {
+			if _, err := dst.Write(packet); err != nil {
+				return err
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return ctx.Err()
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+func TestRemoteProgramStreamStartsWithTheEvent(t *testing.T) {
+	for name, decode := range map[string]bool{"raw": false, "decoded": true} {
+		t.Run(name, func(t *testing.T) {
+			channel := config.ChannelConfig{Type: "GR", Channel: "27"}
+			session := NewSession(Config{Handle: source.NewRemoteInputHandle(eventRemoteClient{}, channel, channel, "remote", "GR"), Channel: "27", Type: "GR"})
+			t.Cleanup(func() { _ = session.Stop(context.Background()) })
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			written := 0
+			event := model.Event{Key: model.ServiceKey{NetworkID: 1, ServiceID: 101}, EventID: 9, StartAt: new(time.Now().UnixMilli()), DurationMS: new(60000)}
+			err := session.ProgramStream(ctx, event, decode, writerFunc(func(p []byte) (int, error) {
+				written += len(p)
+				cancel()
+				return len(p), nil
+			}))
+			if err != nil || written == 0 {
+				t.Fatalf("written = %d, err = %v", written, err)
+			}
+		})
+	}
+}

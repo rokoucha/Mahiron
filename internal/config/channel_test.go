@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -75,10 +76,10 @@ func TestLoadAndParseChannelsConfigTransport(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("channels = %d, want 2", len(got))
 	}
-	if got[0].Transport != TransportTLV || !IsTLVTransport(got[0]) {
+	if got[0].Transport != TransportTLV || got[0].SignalingTransport() != TransportTLV {
 		t.Fatalf("tlv channel transport = %q, want %q", got[0].Transport, TransportTLV)
 	}
-	if got[1].Transport != TransportTS || IsTLVTransport(got[1]) {
+	if got[1].Transport != TransportTS || got[1].SignalingTransport() != TransportTS {
 		t.Fatalf("default channel transport = %q, want %q", got[1].Transport, TransportTS)
 	}
 }
@@ -95,6 +96,8 @@ func TestLoadAndParseChannelsConfigRejectsInvalidInputs(t *testing.T) {
 		{name: "invalid tsmfRelTs", path: "testdata/channels-invalid-tsmfrelts.yml"},
 		{name: "legacy fields with commandVars", path: "testdata/channels-duplicate-commandvars.yml"},
 		{name: "invalid transport", path: "testdata/channels-invalid-transport.yml"},
+		{name: "invalid route transport", path: "testdata/channels-invalid-route-transport.yml"},
+		{name: "tsmfRelTs on a tlv route", path: "testdata/channels-tlv-route-tsmfrelts.yml"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,5 +138,35 @@ func TestTSMFTransportValidation(t *testing.T) {
 				t.Fatalf("valid=%v err=%v", tc.valid, err)
 			}
 		})
+	}
+}
+
+func TestRouteTransportInheritsChannel(t *testing.T) {
+	channels, err := LoadAndParseChannelsConfig("testdata/channels-mixed-transport.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []struct {
+		routes, transports []string
+		signaling, stored  string
+	}{
+		{[]string{TransportTLV, TransportTS}, []string{TransportTLV, TransportTS}, TransportTLV, ""},
+		{[]string{TransportTLV, TransportTS}, []string{TransportTS, TransportTLV}, TransportTLV, ""},
+		{[]string{TransportTLV, TransportTS}, []string{TransportTS}, TransportTS, "b"},
+	} {
+		channel := channels[i]
+		var routes []string
+		for _, route := range channel.Routes {
+			routes = append(routes, channel.RouteChannelConfig(route).Transport)
+		}
+		if !slices.Equal(routes, want.routes) || !slices.Equal(channel.Transports(), want.transports) {
+			t.Errorf("%s: routes = %v, transports = %v", channel.Name, routes, channel.Transports())
+		}
+		if got := channel.SignalingTransport(); got != want.signaling {
+			t.Errorf("%s: signaling = %q, want %q", channel.Name, got, want.signaling)
+		}
+		if got := channel.StoredEPGRemote(); got != want.stored {
+			t.Errorf("%s: stored EPG remote = %q, want %q", channel.Name, got, want.stored)
+		}
 	}
 }

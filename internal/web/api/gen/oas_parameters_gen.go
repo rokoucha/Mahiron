@@ -86,6 +86,8 @@ type ChannelsTypeChannelServicesIDStreamHeadParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackChannelsTypeChannelServicesIDStreamHeadParams(packed middleware.Parameters) (params ChannelsTypeChannelServicesIDStreamHeadParams) {
@@ -126,6 +128,15 @@ func unpackChannelsTypeChannelServicesIDStreamHeadParams(packed middleware.Param
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -417,6 +428,62 @@ func decodeChannelsTypeChannelServicesIDStreamHeadParams(args [3]string, argsEsc
 			Err:  err,
 		}
 	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
@@ -426,6 +493,8 @@ type ChannelsTypeChannelStreamHeadParams struct {
 	Channel            string
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackChannelsTypeChannelStreamHeadParams(packed middleware.Parameters) (params ChannelsTypeChannelStreamHeadParams) {
@@ -459,6 +528,15 @@ func unpackChannelsTypeChannelStreamHeadParams(packed middleware.Parameters) (pa
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -687,6 +765,62 @@ func decodeChannelsTypeChannelStreamHeadParams(args [2]string, argsEscaped bool,
 			Err:  err,
 		}
 	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
@@ -814,6 +948,8 @@ type GetChannelStreamParams struct {
 	Channel            string
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackGetChannelStreamParams(packed middleware.Parameters) (params GetChannelStreamParams) {
@@ -847,6 +983,15 @@ func unpackGetChannelStreamParams(packed middleware.Parameters) (params GetChann
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -1071,6 +1216,62 @@ func decodeGetChannelStreamParams(args [2]string, argsEscaped bool, r *http.Requ
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "decode",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
 			In:   "query",
 			Err:  err,
 		}
@@ -1778,6 +1979,8 @@ type GetProgramStreamParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackGetProgramStreamParams(packed middleware.Parameters) (params GetProgramStreamParams) {
@@ -1804,6 +2007,15 @@ func unpackGetProgramStreamParams(packed middleware.Parameters) (params GetProgr
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -2001,6 +2213,62 @@ func decodeGetProgramStreamParams(args [1]string, argsEscaped bool, r *http.Requ
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "decode",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
 			In:   "query",
 			Err:  err,
 		}
@@ -4337,6 +4605,8 @@ type GetServiceStreamParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackGetServiceStreamParams(packed middleware.Parameters) (params GetServiceStreamParams) {
@@ -4363,6 +4633,15 @@ func unpackGetServiceStreamParams(packed middleware.Parameters) (params GetServi
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -4564,6 +4843,62 @@ func decodeGetServiceStreamParams(args [1]string, argsEscaped bool, r *http.Requ
 			Err:  err,
 		}
 	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
@@ -4574,6 +4909,8 @@ type GetServiceStreamByChannelParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackGetServiceStreamByChannelParams(packed middleware.Parameters) (params GetServiceStreamByChannelParams) {
@@ -4614,6 +4951,15 @@ func unpackGetServiceStreamByChannelParams(packed middleware.Parameters) (params
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -4901,6 +5247,62 @@ func decodeGetServiceStreamByChannelParams(args [3]string, argsEscaped bool, r *
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "decode",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
 			In:   "query",
 			Err:  err,
 		}
@@ -5669,6 +6071,8 @@ type ProgramsIDStreamHeadParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackProgramsIDStreamHeadParams(packed middleware.Parameters) (params ProgramsIDStreamHeadParams) {
@@ -5695,6 +6099,15 @@ func unpackProgramsIDStreamHeadParams(packed middleware.Parameters) (params Prog
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -5896,6 +6309,62 @@ func decodeProgramsIDStreamHeadParams(args [1]string, argsEscaped bool, r *http.
 			Err:  err,
 		}
 	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
+			In:   "query",
+			Err:  err,
+		}
+	}
 	return params, nil
 }
 
@@ -6034,6 +6503,8 @@ type ServicesIDStreamHeadParams struct {
 	ID                 int64
 	XMirakurunPriority OptInt `json:",omitempty,omitzero"`
 	Decode             OptInt `json:",omitempty,omitzero"`
+	// Stream format. Without it, the first available format in the order of the channel's routes.
+	Transport OptStreamTransport `json:",omitempty,omitzero"`
 }
 
 func unpackServicesIDStreamHeadParams(packed middleware.Parameters) (params ServicesIDStreamHeadParams) {
@@ -6060,6 +6531,15 @@ func unpackServicesIDStreamHeadParams(packed middleware.Parameters) (params Serv
 		}
 		if v, ok := packed[key]; ok {
 			params.Decode = v.(OptInt)
+		}
+	}
+	{
+		key := middleware.ParameterKey{
+			Name: "transport",
+			In:   "query",
+		}
+		if v, ok := packed[key]; ok {
+			params.Transport = v.(OptStreamTransport)
 		}
 	}
 	return params
@@ -6257,6 +6737,62 @@ func decodeServicesIDStreamHeadParams(args [1]string, argsEscaped bool, r *http.
 	}(); err != nil {
 		return params, &ogenerrors.DecodeParamError{
 			Name: "decode",
+			In:   "query",
+			Err:  err,
+		}
+	}
+	// Decode query: transport.
+	if err := func() error {
+		cfg := uri.QueryParameterDecodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.HasParam(cfg); err == nil {
+			if err := q.DecodeParam(cfg, func(d uri.Decoder) error {
+				var paramsDotTransportVal StreamTransport
+				if err := func() error {
+					val, err := d.DecodeValue()
+					if err != nil {
+						return err
+					}
+
+					c, err := conv.ToString(val)
+					if err != nil {
+						return err
+					}
+
+					paramsDotTransportVal = StreamTransport(c)
+					return nil
+				}(); err != nil {
+					return err
+				}
+				params.Transport.SetTo(paramsDotTransportVal)
+				return nil
+			}); err != nil {
+				return err
+			}
+			if err := func() error {
+				if value, ok := params.Transport.Get(); ok {
+					if err := func() error {
+						if err := value.Validate(); err != nil {
+							return err
+						}
+						return nil
+					}(); err != nil {
+						return err
+					}
+				}
+				return nil
+			}(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}(); err != nil {
+		return params, &ogenerrors.DecodeParamError{
+			Name: "transport",
 			In:   "query",
 			Err:  err,
 		}

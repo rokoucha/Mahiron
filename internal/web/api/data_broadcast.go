@@ -17,10 +17,10 @@ import (
 
 // bmlUnsupportedChannel reports whether a BML data-broadcast request must be
 // rejected before allocating a tuner: TLV (ISDB-S3) services carry no BML
-// carousel, so they get the same 404 as a disabled data-broadcast API.
+// carousel, not even in the TS another route converts them to, so they get the same 404 as a disabled data-broadcast API.
 func bmlUnsupportedChannel(h *Handler, channelType, channelID string) bool {
 	channel := h.serviceManager.GetChannel(channelType, channelID)
-	return channel != nil && config.IsTLVTransport(*channel)
+	return channel != nil && channel.SignalingTransport() == config.TransportTLV
 }
 
 func (h *Handler) GetServiceDataBroadcastEvents(ctx context.Context, params apigen.GetServiceDataBroadcastEventsParams, w http.ResponseWriter) error {
@@ -46,7 +46,7 @@ func (h *Handler) GetServiceDataBroadcastEvents(ctx context.Context, params apig
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
 	release := h.registerTunerUser(ctx)
 	defer release()
-	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId)
+	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId, config.TransportTS)
 	if err != nil {
 		if errors.Is(err, stream.ErrChannelNotFound) {
 			w.WriteHeader(http.StatusNotFound)

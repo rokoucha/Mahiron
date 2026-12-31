@@ -66,11 +66,22 @@ func (s *Session) Users() []tuner.User {
 	return users
 }
 
+// use keeps the session registered during an operation that only calls the
+// remote's API, and lets it go afterwards like a stream does.
+func (s *Session) use() func() {
+	if input, ok := s.input.(interface{ Use() func() }); ok {
+		return input.Use()
+	}
+	return func() {}
+}
+
 func (s *Session) ScanServices(ctx context.Context) ([]model.Service, error) {
+	defer s.use()()
 	return s.client.ScanServices(ctx, s.routeChannel.Type, s.routeChannel.Channel)
 }
 
 func (s *Session) ListServicePrograms(ctx context.Context, networkID, serviceID uint16) ([]model.Event, error) {
+	defer s.use()()
 	return s.client.ListServicePrograms(ctx, networkID, serviceID)
 }
 
@@ -83,6 +94,7 @@ func (s *Session) CollectSchedule(context.Context, func(model.ScheduleUpdate) er
 // ObserveLogos reports the logos of the remote's services, completed with
 // the common fixed palette like the logos a local session decodes.
 func (s *Session) ObserveLogos(ctx context.Context, observe func(model.Logo) error) error {
+	defer s.use()()
 	services, err := s.client.ListChannelServices(ctx, s.routeChannel.Type, s.routeChannel.Channel)
 	if err != nil {
 		return err

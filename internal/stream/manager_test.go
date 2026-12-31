@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -104,15 +105,15 @@ func TestEnsureUserContextKeepsExplicitUser(t *testing.T) {
 func TestManagerSharesSessionsByTypeAndChannel(t *testing.T) {
 	manager := testManager(t, &fakeTunerDeviceRecorder{})
 
-	first, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	first, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	second, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := manager.GetOrCreate(context.Background(), "BS", "101")
+	other, err := manager.GetOrCreate(context.Background(), "BS", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestManagerSelectsRouteByFreeChannelType(t *testing.T) {
 		TunerManager: routeManager,
 	})
 
-	session, err := manager.GetOrCreate(context.Background(), "BS", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,11 +183,11 @@ func TestManagerSharesLocalRouteAcrossLogicalChannels(t *testing.T) {
 		TunerManager: fakeTunerManager{devices: devices},
 	})
 
-	first, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	first, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := manager.GetOrCreate(context.Background(), "GR", "28")
+	second, err := manager.GetOrCreate(context.Background(), "GR", "28", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,11 +246,11 @@ func TestManagerCoalescesConcurrentLocalRouteCreation(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		first, firstErr = manager.GetOrCreate(context.Background(), "GR", "27")
+		first, firstErr = manager.GetOrCreate(context.Background(), "GR", "27", "")
 	}()
 	go func() {
 		defer wg.Done()
-		second, secondErr = manager.GetOrCreate(context.Background(), "GR", "28")
+		second, secondErr = manager.GetOrCreate(context.Background(), "GR", "28", "")
 	}()
 	wg.Wait()
 
@@ -284,11 +285,11 @@ func TestManagerKeepsSharedRouteRunningUntilAllLogicalConsumersDetach(t *testing
 		TunerManager: fakeLiveTunerManager{device: device},
 	})
 
-	first, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	first, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := manager.GetOrCreate(context.Background(), "GR", "28")
+	second, err := manager.GetOrCreate(context.Background(), "GR", "28", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +343,7 @@ func TestManagerPassesTunerUserPriorityToAllocator(t *testing.T) {
 	})
 
 	ctx := tuner.WithUser(context.Background(), tuner.User{ID: "viewer", Priority: 7})
-	if _, err := manager.GetOrCreate(ctx, "GR", "27"); err != nil {
+	if _, err := manager.GetOrCreate(ctx, "GR", "27", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := tuners.priority, 7; got != want {
@@ -355,7 +356,7 @@ func TestBackgroundAcquireRetriesWithoutBlockingAllocator(t *testing.T) {
 	manager := NewManager(ManagerConfig{Channels: config.ChannelsConfig{{Type: "GR", Channel: "27"}}, TunerManager: tuners})
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
-	if _, err := manager.GetOrCreateWait(ctx, "GR", "27"); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := manager.getOrCreateSignaling(ctx, "GR", "27", true); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("background acquisition: %v", err)
 	}
 	if len(tuners.waits) < 2 {
@@ -396,19 +397,21 @@ func (fakeDeadSession) DataBroadcastModule(uint16, byte, uint16) (bml.Module, bo
 func (fakeDeadSession) DataBroadcastModuleVersion(uint16, byte, uint32, uint16, byte) (bml.Module, bool) {
 	return bml.Module{}, false
 }
+func (fakeDeadSession) Transport() string { return config.TransportTS }
+
 func (fakeDeadSession) Stop(context.Context) error { return nil }
 func (fakeDeadSession) Alive() bool                { return false }
 
 func TestManagerGetOrCreateRetriesDeadRegistryEntry(t *testing.T) {
 	devices := &fakeTunerDeviceRecorder{}
 	manager := testManager(t, devices)
-	key := sessionKey{typ: "GR", channel: "27"}
+	key := sessionKey{typ: "GR", channel: "27", transport: config.TransportTS}
 	stale := fakeDeadSession{id: "stale"}
 	manager.registry.mu.Lock()
 	manager.registry.sessions[key] = sessionEntry{session: stale}
 	manager.registry.mu.Unlock()
 
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +429,7 @@ func TestManagerGetOrCreateRetriesDeadRegistryEntry(t *testing.T) {
 
 func TestSessionRegistryRemoveIfSameKeepsNewerSession(t *testing.T) {
 	registry := newSessionRegistry()
-	key := sessionKey{typ: "GR", channel: "27"}
+	key := sessionKey{typ: "GR", channel: "27", transport: config.TransportTS}
 	oldSession := fakeDeadSession{id: "old"}
 	newSession := fakeDeadSession{id: "new"}
 
@@ -454,7 +457,7 @@ func TestManagerDoesNotBlockHasSessionDuringAcquire(t *testing.T) {
 
 	acquireDone := make(chan error, 1)
 	go func() {
-		_, err := manager.GetOrCreateWait(context.Background(), "GR", "27")
+		_, err := manager.getOrCreateSignaling(context.Background(), "GR", "27", true)
 		acquireDone <- err
 	}()
 	tuners.waitEntered(t, "27")
@@ -489,14 +492,14 @@ func TestManagerAllowsDifferentSessionCreationDuringAcquire(t *testing.T) {
 
 	firstDone := make(chan error, 1)
 	go func() {
-		_, err := manager.GetOrCreateWait(context.Background(), "GR", "27")
+		_, err := manager.getOrCreateSignaling(context.Background(), "GR", "27", true)
 		firstDone <- err
 	}()
 	tuners.waitEntered(t, "27")
 
 	secondDone := make(chan error, 1)
 	go func() {
-		_, err := manager.GetOrCreate(context.Background(), "GR", "28")
+		_, err := manager.GetOrCreate(context.Background(), "GR", "28", "")
 		secondDone <- err
 	}()
 	select {
@@ -527,7 +530,7 @@ func TestManagerCoalescesConcurrentSameSessionCreation(t *testing.T) {
 	firstDone := make(chan error, 1)
 	go func() {
 		var err error
-		first, err = manager.GetOrCreateWait(context.Background(), "GR", "27")
+		first, err = manager.getOrCreateSignaling(context.Background(), "GR", "27", true)
 		firstDone <- err
 	}()
 	tuners.waitEntered(t, "27")
@@ -535,7 +538,7 @@ func TestManagerCoalescesConcurrentSameSessionCreation(t *testing.T) {
 	secondDone := make(chan error, 1)
 	go func() {
 		var err error
-		second, err = manager.GetOrCreateWait(context.Background(), "GR", "27")
+		second, err = manager.getOrCreateSignaling(context.Background(), "GR", "27", true)
 		secondDone <- err
 	}()
 
@@ -566,7 +569,7 @@ func TestManagerShutdownWaitsForInflightSessionWithoutHoldingLock(t *testing.T) 
 
 	createDone := make(chan error, 1)
 	go func() {
-		_, err := manager.GetOrCreateWait(context.Background(), "GR", "27")
+		_, err := manager.getOrCreateSignaling(context.Background(), "GR", "27", true)
 		createDone <- err
 	}()
 	tuners.waitEntered(t, "27")
@@ -576,7 +579,7 @@ func TestManagerShutdownWaitsForInflightSessionWithoutHoldingLock(t *testing.T) 
 	if !eventually(time.Second, func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 		defer cancel()
-		_, err := manager.GetOrCreate(ctx, "GR", "27")
+		_, err := manager.GetOrCreate(ctx, "GR", "27", "")
 		return errors.Is(err, ErrStreamManagerShutdown)
 	}) {
 		t.Fatal("manager did not reject new sessions after shutdown started")
@@ -637,7 +640,7 @@ func TestManagerSelectsRemoteRouteWhenLocalUnavailable(t *testing.T) {
 		},
 	})
 
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +703,7 @@ func TestManagerSelectsRemoteRouteWhenRemoteAlreadyTunedToSameRoute(t *testing.T
 		TunerManager: &routeSelectingTunerManager{availableType: "BS"},
 	})
 
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -753,7 +756,7 @@ func TestManagerFallsBackWhenRemoteRouteUnavailable(t *testing.T) {
 		},
 	})
 
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -814,7 +817,7 @@ func TestManagerStartsRemoteProgramEventSyncOutsideSessionLifecycle(t *testing.T
 		t.Fatal("timed out waiting for remote event sync request")
 	}
 
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -836,7 +839,7 @@ func TestManagerStartsRemoteProgramEventSyncOutsideSessionLifecycle(t *testing.T
 func TestChannelStreamRawTS(t *testing.T) {
 	devices := &fakeTunerDeviceRecorder{}
 	manager := testManager(t, devices)
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,7 +860,7 @@ func TestChannelStreamRawTS(t *testing.T) {
 func TestChannelStreamWithoutUserContextGetsLowestPriority(t *testing.T) {
 	devices := &fakeTunerDeviceRecorder{}
 	manager := testManager(t, devices)
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -880,7 +883,7 @@ func TestChannelStreamWithoutUserContextGetsLowestPriority(t *testing.T) {
 func TestConcurrentChannelStreamsStartOneTunerDevice(t *testing.T) {
 	devices := &fakeTunerDeviceRecorder{}
 	manager := testManager(t, devices)
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -915,7 +918,7 @@ func TestDecodedStreamSharesOneTunerDevice(t *testing.T) {
 	devices := &fakeTunerDeviceRecorder{}
 	descramblers := &fakeDescramblerRecorder{}
 	manager := testManagerWithDescrambler(t, devices, descramblers)
-	session, err := manager.GetOrCreate(context.Background(), "GR", "27")
+	session, err := manager.GetOrCreate(context.Background(), "GR", "27", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1407,7 +1410,7 @@ func (storedScheduleSession) ScheduleSource() schedule.Source {
 
 func TestEPGSelectedSessionDeclaresStoredSource(t *testing.T) {
 	manager := NewManager(ManagerConfig{Channels: config.ChannelsConfig{{Type: "GR", Channel: "27"}}})
-	manager.registry.sessions[sessionKey{typ: "GR", channel: "27"}] = sessionEntry{session: storedScheduleSession{}}
+	manager.registry.sessions[sessionKey{typ: "GR", channel: "27", transport: config.TransportTS}] = sessionEntry{session: storedScheduleSession{}}
 	adapter := NewEPGGatherAdapter(manager)
 	if adapter.StoredEPG("GR", "27") {
 		t.Fatal("test requires session acquisition")
@@ -1426,3 +1429,287 @@ func TestEPGSelectedSessionDeclaresStoredSource(t *testing.T) {
 }
 
 func (storedScheduleSession) Alive() bool { return true }
+
+// remoteRoutesManager serves GR/27 from remotes a and b, in that order, and
+// answers each availability check with the remote's current status.
+func remoteRoutesManager(t *testing.T, status func(host string) int, open func(host string, r *http.Request) io.ReadCloser, more ...config.ChannelConfig) *Manager {
+	t.Helper()
+	previous := newRemoteClient
+	t.Cleanup(func() { newRemoteClient = previous })
+	newRemoteClient = func(cfg config.RemoteConfig) *remote.Client {
+		return remote.NewClient(cfg, remote.WithHTTPClient(&http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			response := streamtest.StringResponse(status(r.URL.Host), "")
+			if r.Method == http.MethodGet && response.StatusCode == http.StatusOK {
+				response.Body = open(r.URL.Host, r)
+			}
+			return response, nil
+		})}))
+	}
+	return NewManager(ManagerConfig{
+		Channels: append(config.ChannelsConfig{{Type: "GR", Channel: "27", Routes: []config.ChannelRouteConfig{{Remote: "a", Type: "GR", Channel: "27"}, {Remote: "b", Type: "GR", Channel: "27"}}}}, more...),
+		Remotes:  config.RemotesConfig{{Name: "a", URL: "http://a/api"}, {Name: "b", URL: "http://b/api"}},
+	})
+}
+
+func TestRemoteSessionReselectsRouteAfterLastUse(t *testing.T) {
+	for _, decode := range []bool{false, true} {
+		t.Run(map[bool]string{false: "raw", true: "decoded"}[decode], func(t *testing.T) {
+			var busy atomic.Bool
+			packet := streamtest.TestPacket(0x0100, 1)
+			manager := remoteRoutesManager(t, func(host string) int {
+				if host == "a" && busy.Load() {
+					return http.StatusServiceUnavailable
+				}
+				return http.StatusOK
+			}, func(string, *http.Request) io.ReadCloser { return io.NopCloser(bytes.NewReader(packet)) })
+			for _, want := range []string{"a", "b", "a"} {
+				busy.Store(want == "b")
+				session, err := manager.GetOrCreate(t.Context(), "GR", "27", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := session.(*remote.Session).RemoteName(); got != want {
+					t.Fatalf("remote = %s, want %s", got, want)
+				}
+				if err := session.ChannelStream(t.Context(), decode, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				if manager.HasSession("GR", "27") {
+					t.Fatal("idle remote session stayed registered")
+				}
+			}
+		})
+	}
+}
+
+func TestRemoteSessionStaysWhileAnotherStreamUsesIt(t *testing.T) {
+	manager := remoteRoutesManager(t, func(string) int { return http.StatusOK }, func(_ string, r *http.Request) io.ReadCloser {
+		body, w := io.Pipe()
+		context.AfterFunc(r.Context(), func() { _ = w.CloseWithError(r.Context().Err()) })
+		return body
+	})
+	session, err := manager.GetOrCreate(t.Context(), "GR", "27", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := func(decode bool) (context.CancelFunc, <-chan error) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- session.ChannelStream(ctx, decode, io.Discard) }()
+		return cancel, done
+	}
+	stopDecoded, decodedDone := stream(true)
+	stopRaw, rawDone := stream(false)
+	time.Sleep(20 * time.Millisecond)
+	stopRaw()
+	if err := <-rawDone; err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := manager.GetExisting("GR", "27"); !ok || got != session {
+		t.Fatal("session was dropped while its decoded stream was in use")
+	}
+	stopDecoded()
+	if err := <-decodedDone; err != nil {
+		t.Fatal(err)
+	}
+	if manager.HasSession("GR", "27") {
+		t.Fatal("session outlived its last stream")
+	}
+}
+
+func TestJoinedCreateRetriesWhenItsCreatorLeaves(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	manager := remoteRoutesManager(t, func(string) int {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	}, func(string, *http.Request) io.ReadCloser { return http.NoBody })
+	creatorCtx, leave := context.WithCancel(t.Context())
+	creatorDone := make(chan error, 1)
+	go func() {
+		_, err := manager.GetOrCreate(creatorCtx, "GR", "27", "")
+		creatorDone <- err
+	}()
+	<-entered
+	joinedDone := make(chan error, 1)
+	go func() {
+		_, err := manager.GetOrCreate(t.Context(), "GR", "27", "")
+		joinedDone <- err
+	}()
+	time.Sleep(20 * time.Millisecond) // let it join the create
+	leave()
+	close(release)
+	if err := <-creatorDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator: %v", err)
+	}
+	if err := <-joinedDone; err != nil {
+		t.Fatalf("joined request failed with its creator: %v", err)
+	}
+}
+
+func TestNonWaitingRequestDoesNotJoinWaitingOne(t *testing.T) {
+	manager := remoteRoutesManager(t, func(string) int { return http.StatusServiceUnavailable }, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := manager.getOrCreateSignaling(ctx, "GR", "27", true)
+		waiting <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	requestCtx, cancelRequest := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelRequest()
+	if _, err := manager.GetOrCreate(requestCtx, "GR", "27", ""); !errors.Is(err, tuner.ErrTunerUnavailable) {
+		t.Fatalf("request: %v", err)
+	}
+	cancel()
+	if err := <-waiting; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting: %v", err)
+	}
+}
+
+// mixedTransportManager serves BS4K/1 as TLV from remote a and TS from b.
+func mixedTransportManager(t *testing.T, status func(host string) int) *Manager {
+	t.Helper()
+	return remoteRoutesManager(t, status, nil, config.ChannelConfig{Type: "BS4K", Channel: "1", Routes: []config.ChannelRouteConfig{
+		{Remote: "a", Type: "BS4K", Channel: "1", Transport: config.TransportTLV},
+		{Remote: "b", Type: "BS4K", Channel: "1", Transport: config.TransportTS},
+	}})
+}
+
+func TestMixedTransportSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name, transport string
+		a, b            int
+		want            string
+		err             error
+	}{
+		{"prefers the first route", "", 200, 200, config.TransportTLV, nil},
+		{"falls back when busy", "", 503, 200, config.TransportTS, nil},
+		{"falls back when broken", "", 500, 200, config.TransportTS, nil},
+		{"explicit ts", config.TransportTS, 200, 200, config.TransportTS, nil},
+		{"explicit tlv never falls back", config.TransportTLV, 503, 200, "", ErrTunerUnavailable},
+		{"busy wins over missing", "", 503, 404, "", ErrTunerUnavailable},
+		{"missing everywhere", "", 404, 404, "", ErrChannelNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager := mixedTransportManager(t, func(host string) int {
+				if host == "a" {
+					return tc.a
+				}
+				return tc.b
+			})
+			session, err := manager.GetOrCreate(t.Context(), "BS4K", "1", tc.transport)
+			if !errors.Is(err, tc.err) {
+				t.Fatalf("err = %v, want %v", err, tc.err)
+			}
+			if err == nil && session.Transport() != tc.want {
+				t.Fatalf("transport = %q, want %q", session.Transport(), tc.want)
+			}
+		})
+	}
+	t.Run("format the channel lacks", func(t *testing.T) {
+		manager := remoteRoutesManager(t, func(string) int { return http.StatusOK }, nil)
+		if _, err := manager.GetOrCreate(t.Context(), "GR", "27", config.TransportTLV); !errors.Is(err, ErrChannelNotFound) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+func TestMixedTransportSessionsCoexistAndReturnToTLV(t *testing.T) {
+	var busy atomic.Bool
+	busy.Store(true)
+	manager := mixedTransportManager(t, func(host string) int {
+		if host == "a" && busy.Load() {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusOK
+	})
+	fallback, err := manager.GetOrCreate(t.Context(), "BS4K", "1", "")
+	if err != nil || fallback.Transport() != config.TransportTS {
+		t.Fatalf("fallback = %v, %v", fallback, err)
+	}
+	if manager.HasSession("BS4K", "1") {
+		t.Fatal("a TS session counted as the channel's signaling source")
+	}
+	busy.Store(false)
+	preferred, err := manager.GetOrCreate(t.Context(), "BS4K", "1", "")
+	if err != nil || preferred.Transport() != config.TransportTLV {
+		t.Fatalf("preferred = %v, %v", preferred, err)
+	}
+	if got, ok := manager.GetExisting("BS4K", "1"); !ok || got != fallback {
+		t.Fatal("the TS session did not stay open beside the TLV one")
+	}
+}
+
+func TestSignalingStaysOnTLV(t *testing.T) {
+	manager := mixedTransportManager(t, func(host string) int {
+		if host == "a" {
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusOK
+	})
+	if _, err := manager.getOrCreateSignaling(t.Context(), "BS4K", "1", false); !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("signaling err = %v", err)
+	}
+	if err := manager.CheckAvailable(t.Context(), "BS4K", "1", ""); err != nil {
+		t.Fatalf("any format: %v", err)
+	}
+	if err := manager.CheckAvailable(t.Context(), "BS4K", "1", config.TransportTLV); !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("tlv: %v", err)
+	}
+}
+
+func TestJoinedCreateRetriesWithItsHigherPriority(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	// Only the job's own check, the first one, finds the tuner busy.
+	manager := mixedTransportManager(t, func(host string) int {
+		if host == "a" && calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			return http.StatusServiceUnavailable
+		}
+		return http.StatusOK
+	})
+	jobDone := make(chan error, 1)
+	go func() {
+		_, err := manager.getOrCreateSignaling(tuner.WithUser(t.Context(), tuner.User{ID: "job", Priority: -1}), "BS4K", "1", false)
+		jobDone <- err
+	}()
+	<-entered
+	type result struct {
+		session Session
+		err     error
+	}
+	viewerDone := make(chan result, 1)
+	go func() {
+		session, err := manager.GetOrCreate(tuner.WithUser(t.Context(), tuner.User{ID: "viewer"}), "BS4K", "1", "")
+		viewerDone <- result{session, err}
+	}()
+	time.Sleep(20 * time.Millisecond) // let it join the create
+	close(release)
+	if err := <-jobDone; !errors.Is(err, ErrTunerUnavailable) {
+		t.Fatalf("job: %v", err)
+	}
+	if got := <-viewerDone; got.err != nil || got.session.Transport() != config.TransportTLV {
+		t.Fatalf("viewer = %v, %v", got.session, got.err)
+	}
+}
+
+func TestOnlySignalingFormatUpdatesEvents(t *testing.T) {
+	manager := mixedTransportManager(t, nil)
+	manager.eitUpdater = &streamtest.RecordingProgramUpdater{}
+	for key, want := range map[sessionKey]bool{
+		{typ: "BS4K", channel: "1", transport: config.TransportTLV}: true,
+		{typ: "BS4K", channel: "1", transport: config.TransportTS}:  false,
+		{typ: "GR", channel: "27", transport: config.TransportTS}:   true,
+	} {
+		if events, _ := manager.updatersFor(key); (events != nil) != want {
+			t.Errorf("%+v: updates events = %v, want %v", key, events != nil, want)
+		}
+	}
+}

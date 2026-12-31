@@ -25,17 +25,19 @@ type canonicalStreamManager struct {
 
 type aliasTestSession struct{ stream.Session }
 
+func (aliasTestSession) Transport() string { return config.TransportTS }
+
 func (aliasTestSession) ChannelStream(_ context.Context, _ bool, dst io.Writer) error {
 	_, err := dst.Write([]byte("ts"))
 	return err
 }
 
-func (m *canonicalStreamManager) GetOrCreate(_ context.Context, channelType, channel string) (stream.Session, error) {
+func (m *canonicalStreamManager) GetOrCreate(_ context.Context, channelType, channel, _ string) (stream.Session, error) {
 	m.requested = append(m.requested, "stream "+channelType+"/"+channel)
 	return aliasTestSession{}, nil
 }
 
-func (m *canonicalStreamManager) CheckAvailable(_ context.Context, channelType, channel string) error {
+func (m *canonicalStreamManager) CheckAvailable(_ context.Context, channelType, channel, _ string) error {
 	m.requested = append(m.requested, "check "+channelType+"/"+channel)
 	return nil
 }

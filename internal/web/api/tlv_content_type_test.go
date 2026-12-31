@@ -2,123 +2,90 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/21S1298001/mahiron/internal/config"
-	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/program"
-	"github.com/21S1298001/mahiron/internal/service"
+	"github.com/21S1298001/mahiron/internal/stream"
+	apigen "github.com/21S1298001/mahiron/internal/web/api/gen"
 )
 
-type stubChannelLookup struct {
-	channels map[string]*config.ChannelConfig
-	services map[string]*service.Service
-}
-
-func (s stubChannelLookup) GetChannel(channelType, channel string) *config.ChannelConfig {
-	return s.channels[channelType+"\x00"+channel]
-}
-
-func (s stubChannelLookup) GetServiceById(_ context.Context, id string) (*service.Service, error) {
-	return s.services[id], nil
-}
-
-// stubProgramLookup knows program 7 of service 101 of network 11.
-type stubProgramLookup struct{}
-
-func (stubProgramLookup) Get(_ context.Context, id int64) (*program.Program, bool, error) {
-	if id != 7 {
-		return nil, false, nil
-	}
-	return &program.Program{Event: model.Event{Key: model.ServiceKey{NetworkID: 11, ServiceID: 101}}}, true, nil
-}
-
-func videoHandler(body string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "video/mp2t")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(body))
-	})
-}
-
-func TestTLVStreamContentTypeRewritesTLVChannel(t *testing.T) {
-	lookup := stubChannelLookup{channels: map[string]*config.ChannelConfig{
-		"BS4K\x00101": {Type: "BS4K", Channel: "101", Transport: config.TransportTLV},
-		"GR\x0027":    {Type: "GR", Channel: "27", Transport: config.TransportTS},
-	}, services: map[string]*service.Service{
-		"1100101": {ChannelType: "BS4K", ChannelId: "101"},
-	}}
-	handler := TLVStreamContentType(videoHandler("tlv"), lookup, stubProgramLookup{})
-
-	for _, path := range []string{
-		"/channels/BS4K/101/stream",
-		"/channels/BS4K/101/services/101/stream",
-		"/services/1100101/stream",
-		"/programs/7/stream",
+func TestTLVStreamContentTypeFollowsTheHandler(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, transport, contentType, want string
+	}{
+		{"tlv", "/channels/BS4K/101/stream", config.TransportTLV, "video/mp2t", "application/octet-stream"},
+		{"ts of the same channel", "/channels/BS4K/101/stream", config.TransportTS, "video/mp2t", "video/mp2t"},
+		{"no stream", "/services/1/stream", "", "application/json", "application/json"},
+		{"not a stream path", "/channels/BS4K/101", config.TransportTLV, "video/mp2t", "video/mp2t"},
 	} {
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if got := rec.Header().Get("Content-Type"); got != "application/octet-stream" {
-			t.Fatalf("GET %s Content-Type = %q, want application/octet-stream", path, got)
-		}
-		if rec.Body.String() != "tlv" {
-			t.Fatalf("GET %s body = %q, want tlv", path, rec.Body.String())
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			handler := TLVStreamContentType(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.transport != "" {
+					setStreamTransport(r.Context(), tc.transport)
+				}
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte("body"))
+			}))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if got := rec.Header().Get("Content-Type"); got != tc.want || rec.Body.String() != "body" {
+				t.Fatalf("Content-Type = %q, body = %q, want %q", got, rec.Body.String(), tc.want)
+			}
+		})
 	}
 }
 
-func TestTLVStreamContentTypeKeepsTSChannel(t *testing.T) {
-	lookup := stubChannelLookup{channels: map[string]*config.ChannelConfig{
-		"GR\x0027": {Type: "GR", Channel: "27", Transport: config.TransportTS},
-	}, services: map[string]*service.Service{
-		"102400": {ChannelType: "GR", ChannelId: "27"},
-	}}
-	handler := TLVStreamContentType(videoHandler("ts"), lookup, stubProgramLookup{})
+// transportStreamManager opens the requested format, or TLV for none.
+type transportStreamManager struct{ fakeProgramStreamManager }
 
-	for _, path := range []string{"/channels/GR/27/stream", "/services/102400/stream", "/services/404/stream"} {
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if got := rec.Header().Get("Content-Type"); got != "video/mp2t" {
-			t.Fatalf("GET %s Content-Type = %q, want video/mp2t", path, got)
-		}
+func (transportStreamManager) GetOrCreate(_ context.Context, _, _, transport string) (stream.Session, error) {
+	if transport == "" {
+		transport = config.TransportTLV
 	}
+	return fakeProgramStreamSession{data: transport, transport: transport}, nil
 }
 
-func TestTLVStreamContentTypePassesNonStreamThrough(t *testing.T) {
-	lookup := stubChannelLookup{channels: map[string]*config.ChannelConfig{
-		"BS4K\x00101": {Type: "BS4K", Channel: "101", Transport: config.TransportTLV},
-	}}
-	jsonHandler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-	})
-	handler := TLVStreamContentType(jsonHandler, lookup, stubProgramLookup{})
-
-	for _, path := range []string{
-		"/channels/BS4K/101",
-		"/tuners",
-		"/channels/BS4K/101/stream/extra",
+func TestStreamTransportQuery(t *testing.T) {
+	programs := testProgramHandler(t)
+	programs.streamManager = transportStreamManager{}
+	channels, _ := testStreamHeadHandler(t)
+	programStream := fmt.Sprintf("/programs/%d/stream", program.ProgramID(1, 101, 9))
+	for _, tc := range []struct {
+		handler           *Handler
+		method, path      string
+		status            int
+		contentType, body string
+	}{
+		{programs, http.MethodGet, programStream, http.StatusOK, "application/octet-stream", "tlv"},
+		{programs, http.MethodGet, programStream + "?transport=tlv", http.StatusOK, "application/octet-stream", "tlv"},
+		{programs, http.MethodGet, programStream + "?transport=ts", http.StatusOK, "video/mp2t", "ts"},
+		{programs, http.MethodGet, programStream + "?transport=mmt", http.StatusBadRequest, "", ""},
+		{channels, http.MethodGet, "/channels/GR/27/stream?transport=tlv", http.StatusNotFound, "", ""},
+		{channels, http.MethodGet, "/services/100001/stream?transport=tlv", http.StatusNotFound, "", ""},
+		{channels, http.MethodHead, "/channels/GR/27/stream?transport=ts", http.StatusOK, "", ""},
+		{channels, http.MethodHead, "/channels/GR/27/stream?transport=tlv", http.StatusNotFound, "", ""},
+		{channels, http.MethodHead, "/channels/GR/27/services/1/stream?transport=tlv", http.StatusNotFound, "", ""},
+		{channels, http.MethodHead, "/services/100001/stream?transport=tlv", http.StatusNotFound, "", ""},
+		{channels, http.MethodHead, fmt.Sprintf("/programs/%d/stream?transport=tlv", program.ProgramID(1, 1, 10)), http.StatusNotFound, "", ""},
 	} {
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
-		if got := rec.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
-			t.Fatalf("GET %s Content-Type = %q, want passthrough", path, got)
-		}
-	}
-}
-
-func TestChannelStreamTargetParsesPaths(t *testing.T) {
-	channelType, channelID, ok := channelStreamTarget("/channels/BS4K/101/stream")
-	if !ok || channelType != "BS4K" || channelID != "101" {
-		t.Fatalf("target = %q %q %v", channelType, channelID, ok)
-	}
-	channelType, channelID, ok = channelStreamTarget("/channels/BS4K/101/services/102/stream")
-	if !ok || channelType != "BS4K" || channelID != "101" {
-		t.Fatalf("service target = %q %q %v", channelType, channelID, ok)
-	}
-	if _, _, ok := channelStreamTarget("/channels/BS4K/101"); ok {
-		t.Fatal("non-stream path parsed as stream")
+		t.Run(tc.method+tc.path, func(t *testing.T) {
+			server, err := apigen.NewServer(tc.handler, tc.handler)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			TLVStreamContentType(server).ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.status, rec.Body)
+			}
+			if tc.contentType != "" && (rec.Header().Get("Content-Type") != tc.contentType || rec.Body.String() != tc.body) {
+				t.Fatalf("Content-Type = %q, body = %q", rec.Header().Get("Content-Type"), rec.Body)
+			}
+		})
 	}
 }

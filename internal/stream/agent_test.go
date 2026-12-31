@@ -96,7 +96,7 @@ func TestAgentInputUsesSelectedTSAndTLVDecoders(t *testing.T) {
 			decoder := new(agentTestDecoder)
 			manager := NewManager(ManagerConfig{Channels: config.ChannelsConfig{{Name: "test", Type: "TEST", Channel: "1", Transport: transport}}, TunerManager: tuners, DescramblerFactory: func(command string) source.Descrambler { decoder.command = command; return decoder }})
 			defer func() { _ = manager.Shutdown(context.Background()) }()
-			session, err := manager.GetOrCreate(ctx, "TEST", "1")
+			session, err := manager.GetOrCreate(ctx, "TEST", "1", "")
 			if err != nil {
 				t.Fatal(err)
 			}

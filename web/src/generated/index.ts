@@ -275,6 +275,8 @@ export type {
   SetTunerUserPriorityResponse,
   SetTunerUserPriorityResponses,
   Status,
+  StreamTransport,
+  StreamTransport2,
   TransportStreamId,
   TunerDevice,
   TunerProcess,

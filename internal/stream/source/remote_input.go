@@ -23,6 +23,8 @@ const (
 // are shared by every local user of the session, so each one carries the
 // highest priority among those users, not the priority of whoever opened it.
 type remoteInput struct {
+	active    int
+	onIdle    func()
 	channel   config.ChannelConfig
 	client    RemoteClient
 	mu        sync.Mutex
@@ -84,7 +86,32 @@ func (i *remoteInput) Subscribe(ctx context.Context, variant StreamVariant, dst 
 
 func (*remoteInput) SupportsDecodedInput() bool { return true }
 
+// OnIdle sets the function run each time the last use of the input ends.
+func (i *remoteInput) OnIdle(onIdle func()) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.onIdle = onIdle
+}
+
+// Use marks the input as used until the returned release is called. WithUser
+// does so itself; operations that only call the remote's API use it directly.
+func (i *remoteInput) Use() func() {
+	i.mu.Lock()
+	i.active++
+	i.mu.Unlock()
+	return sync.OnceFunc(func() {
+		i.mu.Lock()
+		i.active--
+		idle, onIdle := i.active == 0, i.onIdle
+		i.mu.Unlock()
+		if idle && onIdle != nil {
+			onIdle()
+		}
+	})
+}
+
 func (i *remoteInput) WithUser(ctx context.Context, run func(context.Context) error) error {
+	defer i.Use()()
 	user, ok := tuner.UserFromContext(ctx)
 	if !ok || user.ID == "" {
 		return run(ctx)

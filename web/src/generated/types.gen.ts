@@ -4,6 +4,8 @@ export type ClientOptions = {
   baseUrl: 'http://localhost:40772/api' | (string & {})
 }
 
+export type StreamTransport = 'ts' | 'tlv'
+
 /**
  * The data of one data-broadcast server-sent event. Only the field named by type is present (snapshot, pmt, moduleList for moduleListUpdated, module for moduleUpdated, programInfo, currentTime, esEvent for esEventUpdated, bit or pcr), and it may be null.
  */
@@ -610,6 +612,11 @@ export type Status = {
     }
   }
 }
+
+/**
+ * Stream format. Without it, the first available format in the order of the channel's routes.
+ */
+export type StreamTransport2 = StreamTransport
 
 export type DataBroadcastServiceId = number
 
@@ -1289,6 +1296,10 @@ export type GetServiceStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/services/{id}/stream'
 }
@@ -1328,6 +1339,10 @@ export type HeadServicesByIdStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/services/{id}/stream'
 }
@@ -1676,6 +1691,10 @@ export type GetProgramStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/programs/{id}/stream'
 }
@@ -1715,6 +1734,10 @@ export type HeadProgramsByIdStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/programs/{id}/stream'
 }
@@ -1871,6 +1894,10 @@ export type GetChannelStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/channels/{type}/{channel}/stream'
 }
@@ -1911,6 +1938,10 @@ export type HeadChannelsByTypeByChannelStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/channels/{type}/{channel}/stream'
 }
@@ -1949,6 +1980,10 @@ export type GetServiceStreamByChannelData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/channels/{type}/{channel}/services/{id}/stream'
 }
@@ -1990,6 +2025,10 @@ export type HeadChannelsByTypeByChannelServicesByIdStreamData = {
   }
   query?: {
     decode?: number
+    /**
+     * Stream format. Without it, the first available format in the order of the channel's routes.
+     */
+    transport?: StreamTransport
   }
   url: '/channels/{type}/{channel}/services/{id}/stream'
 }

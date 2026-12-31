@@ -1,0 +1,19 @@
+- name: tlv first
+  type: BS4K
+  channel: "1"
+  transport: tlv
+  routes:
+    - {remote: a, type: BS4K, channel: "1"}
+    - {remote: b, type: BS4K, channel: "1", transport: ts}
+- name: ts preferred by priority
+  type: BS4K
+  channel: "2"
+  routes:
+    - {remote: a, type: BS4K, channel: "2", transport: tlv, priority: 2}
+    - {remote: b, type: BS4K, channel: "2", priority: 1}
+- name: tlv disabled
+  type: BS4K
+  channel: "3"
+  routes:
+    - {remote: a, type: BS4K, channel: "3", transport: tlv, isDisabled: true}
+    - {remote: b, type: BS4K, channel: "3"}

@@ -103,7 +103,7 @@ func (t *Tuner) NewDevice(channel *config.ChannelConfig) Device {
 		}
 		r := agent.Request{Tuner: t.Name(), Command: replaceCommandTemplate(t.config.Agent.Command, channel), DVBDevicePath: t.config.Agent.DvbDevicePath, Transport: config.TransportTS, Decoder: t.config.Agent.Decoder, RetryMax: t.config.StartupRetryMax, TimeoutMS: t.config.StartupTimeout, RetryDelayMS: t.config.StartupRetryDelay}
 		if channel != nil {
-			if config.IsTLVTransport(*channel) {
+			if channel.Transport == config.TransportTLV {
 				r.Transport = config.TransportTLV
 				r.Decoder = t.config.Agent.B61Decoder
 			}

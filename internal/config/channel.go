@@ -55,6 +55,7 @@ type ChannelRouteConfig struct {
 	ServiceId   *uint32        `json:"serviceId,omitempty"`
 	TsmfRelTs   *uint8         `json:"tsmfRelTs,omitempty"`
 	CommandVars map[string]any `json:"commandVars,omitempty"`
+	Transport   string         `json:"transport,omitempty"` // the channel's when empty
 	IsDisabled  *bool          `json:"isDisabled,omitempty"`
 	Priority    *int           `json:"priority,omitempty"`
 }
@@ -63,10 +64,35 @@ func IsChannelDisabled(channel ChannelConfig) bool {
 	return channel.IsDisabled != nil && *channel.IsDisabled
 }
 
-// IsTLVTransport reports whether the channel carries ISDB-S3 (MMT/TLV).
-// Transport is a channel attribute, so every route of the channel shares it.
-func IsTLVTransport(channel ChannelConfig) bool {
-	return channel.Transport == TransportTLV
+// RouteTransport returns the format the route delivers.
+func (c ChannelConfig) RouteTransport(route ChannelRouteConfig) string {
+	return cmp.Or(route.Transport, c.Transport, TransportTS)
+}
+
+// Transports returns the formats of the enabled routes, in the order the
+// routes are tried.
+func (c ChannelConfig) Transports() []string {
+	var transports []string
+	for _, route := range c.EnabledRoutes() {
+		if transport := c.RouteTransport(route); !slices.Contains(transports, transport) {
+			transports = append(transports, transport)
+		}
+	}
+	return transports
+}
+
+// SignalingTransport returns the format that services, EPG and logos are
+// gathered from: TLV when the channel has it, since a converted TS may drop
+// or rewrite signaling. It is "" when no route is enabled.
+func (c ChannelConfig) SignalingTransport() string {
+	transports := c.Transports()
+	if slices.Contains(transports, TransportTLV) {
+		return TransportTLV
+	}
+	if len(transports) == 0 {
+		return ""
+	}
+	return transports[0]
 }
 
 func LoadAndParseChannelsConfig(filePath string) (ChannelsConfig, error) {
@@ -143,14 +169,12 @@ func LoadAndParseChannelsConfig(filePath string) (ChannelsConfig, error) {
 			return nil, err
 		}
 		config[i].Routes = routes
-		if config[i].Transport == TransportTLV {
-			if channel.TsmfRelTs != nil && *channel.TsmfRelTs != 0 {
-				return nil, errors.New("tsmfRelTs requires ts transport")
-			}
-			for _, route := range routes {
-				if route.TsmfRelTs != nil && *route.TsmfRelTs != 0 {
-					return nil, errors.New("route tsmfRelTs requires ts transport")
-				}
+		if config[i].Transport == TransportTLV && channel.TsmfRelTs != nil && *channel.TsmfRelTs != 0 {
+			return nil, errors.New("tsmfRelTs requires ts transport")
+		}
+		for _, route := range routes {
+			if route.Transport == TransportTLV && route.TsmfRelTs != nil && *route.TsmfRelTs != 0 {
+				return nil, errors.New("route tsmfRelTs requires ts transport")
 			}
 		}
 	}
@@ -240,6 +264,10 @@ func normalizeRoutes(channel ChannelConfig) ([]ChannelRouteConfig, error) {
 		if routes[i].TsmfRelTs != nil && *routes[i].TsmfRelTs > 0x0F {
 			return nil, errors.New("route tsmfRelTs must be between 0 and 15")
 		}
+		routes[i].Transport = channel.RouteTransport(routes[i])
+		if routes[i].Transport != TransportTS && routes[i].Transport != TransportTLV {
+			return nil, errors.New("route transport must be ts or tlv")
+		}
 		if routes[i].CommandVars == nil {
 			routes[i].CommandVars = make(map[string]any)
 		}
@@ -257,6 +285,7 @@ func (c ChannelConfig) RouteChannelConfig(route ChannelRouteConfig) ChannelConfi
 	routeChannel.ServiceId = route.ServiceId
 	routeChannel.TsmfRelTs = route.TsmfRelTs
 	routeChannel.CommandVars = route.CommandVars
+	routeChannel.Transport = c.RouteTransport(route)
 	routeChannel.IsDisabled = route.IsDisabled
 	routeChannel.Routes = nil
 	routeChannel.Aliases = nil
@@ -275,6 +304,7 @@ func (c ChannelConfig) RoutesOrDefault() []ChannelRouteConfig {
 			ServiceId:   c.ServiceId,
 			TsmfRelTs:   c.TsmfRelTs,
 			CommandVars: c.CommandVars,
+			Transport:   c.Transport,
 			IsDisabled:  c.IsDisabled,
 		},
 	}
@@ -299,10 +329,11 @@ func (c ChannelConfig) EnabledRoutes() []ChannelRouteConfig {
 
 // StoredEPGRemote returns the remote whose stored programs are the EPG of
 // the channel, or "" when the channel collects EIT itself. That is the case
-// for disabled and TLV channels and whenever a local route may serve the
-// channel. With several remote routes the first route tried wins.
+// for disabled channels, channels with a TLV route and whenever a local route
+// may serve the channel. With several remote routes the first route tried
+// wins.
 func (c ChannelConfig) StoredEPGRemote() string {
-	if IsChannelDisabled(c) || IsTLVTransport(c) {
+	if IsChannelDisabled(c) || c.SignalingTransport() == TransportTLV {
 		return ""
 	}
 	routes := c.EnabledRoutes()

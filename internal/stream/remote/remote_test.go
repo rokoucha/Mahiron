@@ -11,6 +11,8 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1113,5 +1115,44 @@ func TestRemoteClientSetUpstreamUserPriority(t *testing.T) {
 		if !errors.Is(err, source.ErrUpstreamPriorityUnsupported) || method != "" {
 			t.Fatalf("server %q error = %v, request %q", server, err, method)
 		}
+	}
+}
+
+func TestRemoteRetriesNegativePriorityRejectedByMirakurun(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		priority int
+		minimum  int
+		want     []string
+	}{
+		{"Mirakurun", -1, 0, []string{"-1", "0"}},
+		{"Mahiron", -1, -1, []string{"-1"}},
+		{"other bad request", 2, 3, []string{"2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var sent []string
+			client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"}, WithHTTPClient(&http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				priority := r.Header.Get("X-Mirakurun-Priority")
+				sent = append(sent, priority)
+				if value, err := strconv.Atoi(priority); err != nil || value < tc.minimum {
+					return streamtest.StringResponse(http.StatusBadRequest, ""), nil
+				}
+				return streamtest.StringResponse(http.StatusOK, "body"), nil
+			})}))
+			ctx := tuner.WithUser(t.Context(), tuner.User{ID: "job", Priority: tc.priority})
+			checkErr := client.CheckAvailableForRoute(ctx, "GR", "27")
+			if !slices.Equal(sent, tc.want) {
+				t.Fatalf("check priorities = %v, want %v", sent, tc.want)
+			}
+			sent = nil
+			var out bytes.Buffer
+			streamErr := client.ChannelStream(ctx, "GR", "27", true, &out)
+			if !slices.Equal(sent, tc.want) {
+				t.Fatalf("stream priorities = %v, want %v", sent, tc.want)
+			}
+			if ok := tc.priority < 0; ok != (checkErr == nil && streamErr == nil && out.String() == "body") {
+				t.Fatalf("check=%v stream=%v body=%q", checkErr, streamErr, out.String())
+			}
+		})
 	}
 }

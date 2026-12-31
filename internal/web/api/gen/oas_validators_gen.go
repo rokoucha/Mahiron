@@ -2144,6 +2144,17 @@ func (s *StatusTimerAccuracyM5) Validate() error {
 	return nil
 }
 
+func (s StreamTransport) Validate() error {
+	switch s {
+	case "ts":
+		return nil
+	case "tlv":
+		return nil
+	default:
+		return errors.Errorf("invalid value: %v", s)
+	}
+}
+
 func (s TransportStreamId) Validate() error {
 	alias := (int)(s)
 	if err := (validate.Int{

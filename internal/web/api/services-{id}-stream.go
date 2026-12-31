@@ -25,7 +25,7 @@ func (h *Handler) GetServiceStream(ctx context.Context, params apigen.GetService
 	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
 	release := h.registerTunerUser(ctx)
 
-	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId)
+	session, err := h.streamManager.GetOrCreate(ctx, service.ChannelType, service.ChannelId, string(params.Transport.Value))
 	if err != nil {
 		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
@@ -37,6 +37,7 @@ func (h *Handler) GetServiceStream(ctx context.Context, params apigen.GetService
 		return nil, err
 	}
 
+	setStreamTransport(ctx, session.Transport())
 	fo, fi := io.Pipe()
 	go func() {
 		defer release()
@@ -67,7 +68,11 @@ func (h *Handler) ServicesIDStreamHead(ctx context.Context, params apigen.Servic
 	decode := shouldDecode(params.Decode)
 	serviceID := service.Key.ServiceID
 	networkID := service.Key.NetworkID
-	_, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(service.ChannelType, service.ChannelId), &networkID, &serviceID)
+	channel := h.serviceManager.GetChannel(service.ChannelType, service.ChannelId)
+	if channel != nil && !hasTransport(channel, params.Transport) {
+		return &apigen.ServicesIDStreamHeadNotFound{}, nil
+	}
+	_, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, channel, &networkID, &serviceID)
 
 	return &apigen.ServicesIDStreamHeadOK{
 		XMirakurunTunerUserID: apigen.NewOptString(userID),

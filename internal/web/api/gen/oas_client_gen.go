@@ -529,6 +529,23 @@ func (c *Client) sendChannelsTypeChannelServicesIDStreamHead(ctx context.Context
 			return res, errors.Wrap(err, "encode query")
 		}
 	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
 	u.RawQuery = q.Values().Encode()
 
 	stage = "EncodeRequest"
@@ -676,6 +693,23 @@ func (c *Client) sendChannelsTypeChannelStreamHead(ctx context.Context, params C
 		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
 			if val, ok := params.Decode.Get(); ok {
 				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
 			}
 			return nil
 		}); err != nil {
@@ -1101,6 +1135,23 @@ func (c *Client) sendGetChannelStream(ctx context.Context, params GetChannelStre
 		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
 			if val, ok := params.Decode.Get(); ok {
 				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
 			}
 			return nil
 		}); err != nil {
@@ -2211,6 +2262,23 @@ func (c *Client) sendGetProgramStream(ctx context.Context, params GetProgramStre
 		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
 			if val, ok := params.Decode.Get(); ok {
 				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
 			}
 			return nil
 		}); err != nil {
@@ -3746,6 +3814,23 @@ func (c *Client) sendGetServiceStream(ctx context.Context, params GetServiceStre
 			return res, errors.Wrap(err, "encode query")
 		}
 	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
 	u.RawQuery = q.Values().Encode()
 
 	stage = "EncodeRequest"
@@ -3913,6 +3998,23 @@ func (c *Client) sendGetServiceStreamByChannel(ctx context.Context, params GetSe
 		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
 			if val, ok := params.Decode.Get(); ok {
 				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
 			}
 			return nil
 		}); err != nil {
@@ -5221,6 +5323,23 @@ func (c *Client) sendProgramsIDStreamHead(ctx context.Context, params ProgramsID
 			return res, errors.Wrap(err, "encode query")
 		}
 	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
 	u.RawQuery = q.Values().Encode()
 
 	stage = "EncodeRequest"
@@ -5547,6 +5666,23 @@ func (c *Client) sendServicesIDStreamHead(ctx context.Context, params ServicesID
 		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
 			if val, ok := params.Decode.Get(); ok {
 				return e.EncodeValue(conv.IntToString(val))
+			}
+			return nil
+		}); err != nil {
+			return res, errors.Wrap(err, "encode query")
+		}
+	}
+	{
+		// Encode "transport" parameter.
+		cfg := uri.QueryParameterEncodingConfig{
+			Name:    "transport",
+			Style:   uri.QueryStyleForm,
+			Explode: true,
+		}
+
+		if err := q.EncodeParam(cfg, func(e uri.Encoder) error {
+			if val, ok := params.Transport.Get(); ok {
+				return e.EncodeValue(conv.StringToString(string(val)))
 			}
 			return nil
 		}); err != nil {

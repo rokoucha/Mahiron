@@ -3,7 +3,6 @@ package source
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"testing"
@@ -93,7 +92,7 @@ func TestFindChannelSkipsDisabledEntryToReachEnabledSibling(t *testing.T) {
 	}
 	pool := NewPool(channels, noDeviceTunerManager{}, nil, nil)
 
-	_, err := pool.Acquire(context.Background(), "EXT1", "38", false)
+	_, err := pool.Acquire(context.Background(), "EXT1", "38", config.TransportTS)
 	if !errors.Is(err, errNoTunerFake) {
 		t.Fatalf("Acquire error = %v, want to reach tuner acquisition (errNoTunerFake)", err)
 	}
@@ -106,7 +105,7 @@ func TestFindChannelReturnsNotFoundWhenAllMatchesDisabled(t *testing.T) {
 	}
 	pool := NewPool(channels, noDeviceTunerManager{}, nil, nil)
 
-	_, err := pool.Acquire(context.Background(), "EXT1", "38", false)
+	_, err := pool.Acquire(context.Background(), "EXT1", "38", config.TransportTS)
 	if !errors.Is(err, ErrChannelNotFound) {
 		t.Fatalf("Acquire error = %v, want ErrChannelNotFound", err)
 	}
@@ -171,7 +170,7 @@ func TestPoolSelectsB61DecoderForTLVChannel(t *testing.T) {
 	factory := &captureDescramblerFactory{}
 	pool := NewPool(channels, manager, factory.New, nil)
 
-	tsHandle, err := pool.Acquire(context.Background(), "GR", "27", false)
+	tsHandle, err := pool.Acquire(context.Background(), "GR", "27", config.TransportTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +181,7 @@ func TestPoolSelectsB61DecoderForTLVChannel(t *testing.T) {
 		t.Fatal("TS descrambler is nil")
 	}
 
-	tlvHandle, err := pool.Acquire(context.Background(), "BS4K", "101", false)
+	tlvHandle, err := pool.Acquire(context.Background(), "BS4K", "101", config.TransportTLV)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,18 +206,18 @@ func TestPoolTLVWithoutB61DecoderHasNoDescrambler(t *testing.T) {
 	factory := &captureDescramblerFactory{}
 	pool := NewPool(channels, manager, factory.New, nil)
 
-	handle, err := pool.Acquire(context.Background(), "BS4K", "101", false)
+	handle, err := pool.Acquire(context.Background(), "BS4K", "101", config.TransportTLV)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if handle.Descrambler() != nil {
 		t.Fatal("TLV descrambler without b61Decoder should be nil (decode=1 falls back to raw)")
 	}
-	if !pool.IsTLVChannel("BS4K", "101") {
-		t.Fatal("IsTLVChannel(BS4K/101) = false, want true")
+	if pool.SignalingTransport("BS4K", "101") != config.TransportTLV {
+		t.Fatal("BS4K/101 does not gather signaling from TLV")
 	}
-	if pool.IsTLVChannel("GR", "27") {
-		t.Fatal("IsTLVChannel(unknown) = true, want false")
+	if pool.SignalingTransport("GR", "27") != "" {
+		t.Fatal("an unknown channel has a signaling format")
 	}
 }
 
@@ -230,9 +229,9 @@ func (m fallbackDecoderManager) B61DecoderCommandByType(string) string { return 
 func TestAgentDecodedRouteSkipsLocalFallbackOnReuse(t *testing.T) {
 	manager := fallbackDecoderManager{&fakeAllocatorManager{device: &fakeAllocatorDevice{done: make(chan struct{})}, decoders: tuner.DecoderCommands{AgentDecoder: true, AgentB61Decoder: true}}}
 	pool := NewPool(config.ChannelsConfig{{Type: "GR", Channel: "27"}, {Type: "BS4K", Channel: "101", Transport: config.TransportTLV}}, manager, func(string) Descrambler { t.Fatal("local decoder invoked"); return nil }, nil)
-	for _, ch := range []struct{ typ, channel string }{{"GR", "27"}, {"BS4K", "101"}} {
+	for _, ch := range []struct{ typ, channel, transport string }{{"GR", "27", config.TransportTS}, {"BS4K", "101", config.TransportTLV}} {
 		for range 2 {
-			handle, err := pool.Acquire(context.Background(), ch.typ, ch.channel, false)
+			handle, err := pool.Acquire(context.Background(), ch.typ, ch.channel, ch.transport)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -307,13 +306,13 @@ func (availableRouteRemote) ChannelStream(context.Context, string, string, bool,
 	return nil
 }
 
-func TestWaitingAcquireTriesRemoteAfterUnavailableLocalRoute(t *testing.T) {
+func TestAcquireTriesRemoteAfterUnavailableLocalRoute(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	manager := &waitingRouteManager{}
 	channel := config.ChannelConfig{Type: "GR", Channel: "27", Routes: []config.ChannelRouteConfig{{Type: "GR", Channel: "27"}, {Remote: "upstream", Type: "GR", Channel: "27"}}}
 	pool := NewPool(config.ChannelsConfig{channel}, manager, nil, map[string]RemoteClient{"upstream": availableRouteRemote{}})
-	handle, err := pool.Acquire(ctx, "GR", "27", true)
+	handle, err := pool.Acquire(ctx, "GR", "27", config.TransportTS)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,36 +322,38 @@ func TestWaitingAcquireTriesRemoteAfterUnavailableLocalRoute(t *testing.T) {
 	}
 }
 
-func TestWaitingAcquireRetriesLocalRoutesUntilAvailable(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	manager := &waitingRouteManager{readyAfter: 3, device: &fakeAllocatorDevice{done: make(chan struct{})}}
-	pool := NewPool(config.ChannelsConfig{{Type: "GR", Channel: "27"}}, manager, nil, nil)
-	handle, err := pool.Acquire(ctx, "GR", "27", true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = handle.Release(t.Context()) }()
-	if manager.calls != 3 {
-		t.Fatalf("attempts=%d", manager.calls)
+func TestAcquireReportsBusyRouteOverLaterErrors(t *testing.T) {
+	manager := &waitingRouteManager{}
+	channel := config.ChannelConfig{Type: "GR", Channel: "27", Routes: []config.ChannelRouteConfig{{Type: "GR", Channel: "27"}, {Remote: "gone", Type: "GR", Channel: "27"}, {Remote: "missing", Type: "GR", Channel: "27"}}}
+	pool := NewPool(config.ChannelsConfig{channel}, manager, nil, map[string]RemoteClient{"gone": failingRouteRemote{errors.New("connection refused")}, "missing": failingRouteRemote{ErrChannelNotFound}})
+	if _, err := pool.Acquire(t.Context(), "GR", "27", config.TransportTS); !errors.Is(err, tuner.ErrTunerUnavailable) || manager.calls != 1 {
+		t.Fatalf("err=%v attempts=%d", err, manager.calls)
 	}
 }
 
-func TestUnavailableRouteWaitHonorsContextAndNonWaitingAcquire(t *testing.T) {
-	for _, wait := range []bool{false, true} {
-		t.Run(fmt.Sprintf("wait=%t", wait), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
-			defer cancel()
-			manager := &waitingRouteManager{}
-			pool := NewPool(config.ChannelsConfig{{Type: "GR", Channel: "27"}}, manager, nil, nil)
-			_, err := pool.Acquire(ctx, "GR", "27", wait)
-			if wait {
-				if !errors.Is(err, context.DeadlineExceeded) || manager.calls < 2 {
-					t.Fatalf("err=%v attempts=%d", err, manager.calls)
-				}
-			} else if !errors.Is(err, tuner.ErrTunerUnavailable) || manager.calls != 1 {
-				t.Fatalf("err=%v attempts=%d", err, manager.calls)
-			}
-		})
+type failingRouteRemote struct{ err error }
+
+func (r failingRouteRemote) CheckAvailableForRoute(context.Context, string, string) error {
+	return r.err
+}
+func (failingRouteRemote) ChannelStream(context.Context, string, string, bool, io.Writer) error {
+	return nil
+}
+
+func TestFallbackError(t *testing.T) {
+	broken := errors.New("broken")
+	for _, tc := range []struct {
+		name string
+		errs []error
+		want error
+	}{
+		{"none", nil, ErrChannelNotFound},
+		{"all missing", []error{ErrChannelNotFound, ErrChannelNotFound}, ErrChannelNotFound},
+		{"busy wins", []error{broken, tuner.ErrTunerUnavailable, ErrChannelNotFound}, tuner.ErrTunerUnavailable},
+		{"first cause", []error{ErrChannelNotFound, broken, tuner.ErrTunerNotFound}, broken},
+	} {
+		if got := FallbackError(tc.errs); !errors.Is(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

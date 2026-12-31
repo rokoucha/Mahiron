@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/21S1298001/mahiron/internal/bml"
+	"github.com/21S1298001/mahiron/internal/config"
 	"github.com/21S1298001/mahiron/internal/isdb"
 	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/stream/demux"
@@ -477,5 +478,8 @@ func waitContext(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Transport reports the format of the session's streams.
+func (s *Session) Transport() string { return config.TransportTS }
 
 func (s *Session) ScheduleSource() schedule.Source { return schedule.LiveSource(s.CollectSchedule) }

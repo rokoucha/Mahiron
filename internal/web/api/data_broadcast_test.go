@@ -470,7 +470,7 @@ type fakeDataBroadcastStreamManager struct {
 	session  fakeDataBroadcastSession
 }
 
-func (m fakeDataBroadcastStreamManager) GetOrCreate(context.Context, string, string) (stream.Session, error) {
+func (m fakeDataBroadcastStreamManager) GetOrCreate(context.Context, string, string, string) (stream.Session, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
