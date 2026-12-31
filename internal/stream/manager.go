@@ -36,6 +36,7 @@ type Manager struct {
 	remoteTunerTypes      map[string]map[string]struct{}
 	remoteTunersMu        sync.RWMutex
 	remoteTuners          map[string]map[int]tuner.Status
+	remotesPolled         map[string]bool // remotes without the event stream
 	registry              *sessionRegistry
 	sources               *source.Pool
 	dataBroadcastStore    bml.ModuleStore
@@ -128,6 +129,7 @@ func NewManager(cfg ManagerConfig) *Manager {
 		remotes:               remotes,
 		remoteTunerTypes:      remoteTunerTypes,
 		remoteTuners:          make(map[string]map[int]tuner.Status, len(remotes)),
+		remotesPolled:         map[string]bool{},
 		registry:              newSessionRegistry(),
 		sources:               source.NewPool(cfg.Channels, cfg.TunerManager, descramblerFactory, remoteClients(remotes)),
 		dataBroadcastStore:    cfg.ModuleStore,
@@ -172,13 +174,14 @@ const (
 )
 
 func (m *Manager) runRemoteEventSync(ctx context.Context, name string, client *remote.Client, updater ProgramUpdater) {
-	refresh := func() {
+	refresh := func() bool {
 		statuses, err := client.TunerStatuses(ctx)
 		if err != nil {
 			slog.Warn("failed to refresh remote tuner status", "remote", name, "err", err)
-			return
+			return false
 		}
 		m.replaceRemoteTuners(name, statuses)
+		return true
 	}
 	refresh()
 	var refreshWG sync.WaitGroup
@@ -208,11 +211,15 @@ func (m *Manager) runRemoteEventSync(ctx context.Context, name string, client *r
 		if ctx.Err() != nil {
 			return
 		}
-		if errors.Is(err, remote.ErrEventsUnsupported) {
+		polled := errors.Is(err, remote.ErrEventsUnsupported)
+		m.remoteTunersMu.Lock()
+		m.remotesPolled[name] = polled
+		m.remoteTunersMu.Unlock()
+		if polled && refresh() {
+			backoff = time.Second
 			if !waitRemoteSync(ctx, remoteTunerPollInterval) {
 				return
 			}
-			refresh()
 			continue
 		}
 		slog.Debug("remote event sync stopped", "remote", name, "err", err, "retryIn", backoff)
@@ -462,7 +469,9 @@ func (m *Manager) ActiveSessionCount() int {
 // without a name.
 func (m *Manager) RemoteTunerStatuses(_ context.Context) []RemoteTunerStatus {
 	tuners := make(map[string][]tuner.Status, len(m.remotes))
+	var unlisted []RemoteTunerStatus
 	m.remoteTunersMu.RLock()
+	polled := maps.Clone(m.remotesPolled)
 	for name, items := range m.remoteTuners {
 		statuses := slices.SortedFunc(maps.Values(items), func(a, b tuner.Status) int { return cmp.Compare(a.Index, b.Index) })
 		tuners[name] = m.configuredRemoteTuners(name, statuses)
@@ -479,11 +488,13 @@ func (m *Manager) RemoteTunerStatuses(_ context.Context) []RemoteTunerStatus {
 			continue
 		}
 		name, route := input.RemoteName(), input.RouteChannel()
-		index := remoteTunerIndex(tuners[name], input)
+		index := remoteTunerIndex(tuners[name], input, polled[name])
 		if index < 0 {
-			index = len(tuners[name])
-			tuners[name] = append(tuners[name], tuner.Status{Types: []string{route.Type}, IsAvailable: true})
-			users[name] = append(users[name], nil)
+			unlisted = append(unlisted, RemoteTunerStatus{Remote: name, Status: tuner.Status{
+				Types: []string{route.Type}, Users: inputUsers, IsAvailable: true, IsUsing: true,
+				CurrentChannelType: route.Type, CurrentChannel: route.Channel,
+			}})
+			continue
 		}
 		status := &tuners[name][index]
 		// The cache may be older than the stream.
@@ -501,7 +512,8 @@ func (m *Manager) RemoteTunerStatuses(_ context.Context) []RemoteTunerStatus {
 			collected = append(collected, RemoteTunerStatus{Remote: name, Status: status})
 		}
 	}
-	return collected
+	// Last, so they do not shift the position of the listed tuners.
+	return append(collected, unlisted...)
 }
 
 // remoteInputs returns the remote inputs of the open sessions in a stable order.
@@ -522,9 +534,9 @@ func (m *Manager) remoteInputs() []source.RemoteInput {
 
 // remoteTunerIndex finds the tuner that serves input, or returns -1. The
 // upstream's user ID is exact; the channel covers a cache older than the
-// stream, and the only tuner of the type serves it unless it is known to
-// receive something else.
-func remoteTunerIndex(statuses []tuner.Status, input source.RemoteInput) int {
+// stream. A polled remote's cache may lack both, so its only working tuner of
+// the type is taken instead.
+func remoteTunerIndex(statuses []tuner.Status, input source.RemoteInput, polled bool) int {
 	ids, route := input.UpstreamUserIDs(), input.RouteChannel()
 	if index := slices.IndexFunc(statuses, func(status tuner.Status) bool {
 		return slices.ContainsFunc(status.Users, func(user tuner.User) bool { return slices.Contains(ids, user.ID) })
@@ -537,18 +549,18 @@ func remoteTunerIndex(statuses []tuner.Status, input source.RemoteInput) int {
 	}); index >= 0 {
 		return index
 	}
+	if !polled {
+		return -1
+	}
 	only := -1
 	for i, status := range statuses {
-		if !slices.Contains(status.Types, route.Type) {
+		if !slices.Contains(status.Types, route.Type) || !status.IsAvailable || status.IsFault {
 			continue
 		}
 		if only >= 0 {
 			return -1
 		}
 		only = i
-	}
-	if only >= 0 && statuses[only].IsUsing && (statuses[only].TunedChannel != "" || statuses[only].CurrentChannel != "") {
-		return -1
 	}
 	return only
 }

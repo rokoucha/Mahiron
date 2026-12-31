@@ -1717,7 +1717,7 @@ func TestOnlySignalingFormatUpdatesEvents(t *testing.T) {
 }
 
 // The remote answers streams with the tuner user "upstream-1" and lists tuners.
-func remoteTunersManager(t *testing.T, transport, tuners string) *Manager {
+func remoteTunersManager(t *testing.T, transport, tuners string, events bool) *Manager {
 	t.Helper()
 	previous := newRemoteClient
 	t.Cleanup(func() { newRemoteClient = previous })
@@ -1727,7 +1727,11 @@ func remoteTunersManager(t *testing.T, transport, tuners string) *Manager {
 			case r.URL.Path == "/api/tuners":
 				return streamtest.StringResponse(http.StatusOK, tuners), nil
 			case r.URL.Path == "/api/events/stream":
-				return streamtest.StringResponse(http.StatusNotFound, ""), nil
+				if !events {
+					return streamtest.StringResponse(http.StatusNotFound, ""), nil
+				}
+				<-r.Context().Done()
+				return nil, r.Context().Err()
 			}
 			response := streamtest.StringResponse(http.StatusOK, "")
 			response.Header = http.Header{"X-Mirakurun-Tuner-User-Id": {"upstream-1"}}
@@ -1748,18 +1752,21 @@ func remoteTunersManager(t *testing.T, transport, tuners string) *Manager {
 func TestRemoteTunerStatusesShowLocalUsers(t *testing.T) {
 	tests := []struct {
 		name, tuners string
+		events       bool
 		want         []string // tuner name, channel and users of each tuner
 	}{
-		{"upstream user", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"other","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"upstream-1"}]}]`, []string{"t0 C1 0", "t1 C1 1"}},
-		{"channel of the users", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"x","streamSetting":{"channel":{"type":"SKY","channel":"C2"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"y","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]}]`, []string{"t0 C2 0", "t1 C1 1"}},
-		{"only tuner, outdated", `[{"index":0,"name":"t0","types":["SKY"],"isFree":true}]`, []string{"t0 C1 1"}},
-		{"unlisted tuner", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"currentChannelType":"SKY","currentChannel":"C2"}]`, []string{"t0 C2 0", " C1 1"}},
-		{"undecidable", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true},{"index":1,"name":"t1","types":["SKY"],"isUsing":true}]`, []string{"t0  0", "t1  0", " C1 1"}},
+		{"upstream user", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"other","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"upstream-1"}]}]`, true, []string{"t0 C1 0", "t1 C1 1"}},
+		{"channel of the users", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"x","streamSetting":{"channel":{"type":"SKY","channel":"C2"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"y","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]}]`, true, []string{"t0 C2 0", "t1 C1 1"}},
+		{"only tuner, polled", `[{"index":0,"name":"t0","types":["SKY"],"isAvailable":true,"isFree":true}]`, false, []string{"t0 C1 1"}},
+		{"only tuner, faulty", `[{"index":0,"name":"t0","types":["SKY"],"isAvailable":true,"isFault":true}]`, false, []string{"t0  0", " C1 1"}},
+		{"only tuner, known free", `[{"index":0,"name":"t0","types":["SKY"],"isAvailable":true,"isFree":true}]`, true, []string{"t0  0", " C1 1"}},
+		{"unlisted tuner", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"currentChannelType":"SKY","currentChannel":"C2"}]`, true, []string{"t0 C2 0", " C1 1"}},
+		{"undecidable", `[{"index":0,"name":"t0","types":["SKY"],"isAvailable":true,"isUsing":true},{"index":1,"name":"t1","types":["SKY"],"isAvailable":true,"isUsing":true}]`, false, []string{"t0  0", "t1  0", " C1 1"}},
 	}
 	for _, tt := range tests {
 		for _, transport := range []string{config.TransportTS, config.TransportTLV} {
 			t.Run(tt.name+" "+transport, func(t *testing.T) {
-				manager := remoteTunersManager(t, transport, tt.tuners)
+				manager := remoteTunersManager(t, transport, tt.tuners, tt.events)
 				manager.StartRemoteProgramEventSync(t.Context())
 				ctx, cancel := context.WithCancel(tuner.WithUser(t.Context(), tuner.User{ID: "viewer"}))
 				session, err := manager.GetOrCreate(ctx, "GR", "27", "")
