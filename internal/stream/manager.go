@@ -76,6 +76,9 @@ type Session interface {
 	ScanServices(context.Context) ([]model.Service, error)
 	ObserveLogos(context.Context, func(model.Logo) error) error
 	Stop(context.Context) error
+	// Transport is the format of the session's streams: config.TransportTS
+	// or config.TransportTLV.
+	Transport() string
 }
 
 // BMLSource is the BML (TS data-broadcast) slice of a channel session. TLV
@@ -242,18 +245,31 @@ func (m *Manager) applyRemoteTunerEvent(name, typ string, status tuner.Status) {
 	m.remoteTuners[name][status.Index] = status
 }
 
-func (m *Manager) GetOrCreate(ctx context.Context, channelType, channel string) (Session, error) {
-	return m.getOrCreate(ctx, channelType, channel, false)
+// GetOrCreate returns a session delivering transport. When transport is empty
+// it tries the channel's formats in the order of its routes, so the session's
+// Transport tells which one was available.
+func (m *Manager) GetOrCreate(ctx context.Context, channelType, channel, transport string) (Session, error) {
+	transports := m.sources.Transports(channelType, channel)
+	if transport != "" {
+		if !slices.Contains(transports, transport) {
+			return nil, ErrChannelNotFound
+		}
+		transports = []string{transport}
+	}
+	return m.getOrCreate(ctx, channelType, channel, transports, false)
 }
 
-func (m *Manager) GetOrCreateWait(ctx context.Context, channelType, channel string) (Session, error) {
-	return m.getOrCreate(ctx, channelType, channel, true)
+// getOrCreateSignaling returns a session for gathering services, EPG or
+// logos. These stay on one format, so a busy tuner never mixes in the
+// signaling of the other.
+func (m *Manager) getOrCreateSignaling(ctx context.Context, channelType, channel string, wait bool) (Session, error) {
+	return m.getOrCreate(ctx, channelType, channel, []string{m.sources.SignalingTransport(channelType, channel)}, wait)
 }
 
 // CheckAvailable checks route availability without creating a session or
-// reserving a tuner.
-func (m *Manager) CheckAvailable(ctx context.Context, channelType, channel string) error {
-	return m.sources.CheckAvailable(ctx, channelType, channel)
+// reserving a tuner. An empty transport accepts any format.
+func (m *Manager) CheckAvailable(ctx context.Context, channelType, channel, transport string) error {
+	return m.sources.CheckAvailable(ctx, channelType, channel, transport)
 }
 
 func (m *Manager) scanRemoteServices(ctx context.Context, channelType, channel string) ([]model.Service, bool, error) {
@@ -278,7 +294,7 @@ func ensureUserContext(ctx context.Context, channelType, channel string) context
 	})
 }
 
-func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, wait bool) (session Session, err error) {
+func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, transports []string, wait bool) (session Session, err error) {
 	ctx = ensureUserContext(ctx, channelType, channel)
 	ctx, span := observability.StartSpan(ctx, observability.SpanStreamGetOrCreate,
 		observability.AttrChannelType.String(channelType),
@@ -293,9 +309,8 @@ func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, 
 		observability.EndSpan(span, err)
 	}()
 
-	key := sessionKey{typ: channelType, channel: channel}
 	for {
-		session, reused, err := m.acquireSession(ctx, key)
+		session, reused, err := m.acquireFirst(ctx, channelType, channel, transports)
 		// Waiting happens here, outside the shared create, so a caller that
 		// does not wait never joins one that does.
 		if err != nil && wait && errors.Is(err, ErrTunerUnavailable) {
@@ -308,10 +323,31 @@ func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, 
 		}
 		recordStart = err != nil
 		if err == nil && reused {
-			slog.Debug("reusing stream session", "type", channelType, "channel", channel)
+			slog.Debug("reusing stream session", "type", channelType, "channel", channel, "transport", session.Transport())
 		}
 		return session, err
 	}
+}
+
+// acquireFirst acquires the session of the first format that is available.
+func (m *Manager) acquireFirst(ctx context.Context, channelType, channel string, transports []string) (session Session, reused bool, err error) {
+	var errs []error
+	for _, transport := range transports {
+		session, reused, err := m.acquireSession(ctx, sessionKey{typ: channelType, channel: channel, transport: transport})
+		if err == nil {
+			return session, reused, nil
+		}
+		// Only this caller's own end stops the fallback: an availability
+		// check that timed out reports a context error too.
+		if ctx.Err() != nil {
+			return nil, false, ctx.Err()
+		}
+		if errors.Is(err, ErrStreamManagerShutdown) {
+			return nil, false, err
+		}
+		errs = append(errs, err)
+	}
+	return nil, false, source.FallbackError(errs)
 }
 
 // sessionRetryInterval paces a waiting acquisition while every tuner is busy.
@@ -321,6 +357,7 @@ const sessionRetryInterval = 100 * time.Millisecond
 // waiting for a busy tuner. Concurrent calls share one create.
 func (m *Manager) acquireSession(ctx context.Context, key sessionKey) (session Session, reused bool, err error) {
 	const maxAttempts = 3
+	user, _ := tuner.UserFromContext(ctx)
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		res := m.registry.acquire(key)
 		switch {
@@ -335,7 +372,7 @@ func (m *Manager) acquireSession(ctx context.Context, key sessionKey) (session S
 		case res.pending != nil:
 			select {
 			case <-res.pending.done:
-				if res.pending.abandoned && ctx.Err() == nil {
+				if res.pending.retryable(user.Priority) && ctx.Err() == nil {
 					attempt--
 					continue
 				}
@@ -349,13 +386,13 @@ func (m *Manager) acquireSession(ctx context.Context, key sessionKey) (session S
 		default:
 			create := res.create
 
-			slog.Debug("creating stream session", "type", key.typ, "channel", key.channel)
+			slog.Debug("creating stream session", "type", key.typ, "channel", key.channel, "transport", key.transport)
 			session, routeType, source, err := m.createSession(ctx, key)
 			if err != nil {
 				slog.Debug("failed to acquire stream source", "type", key.typ, "channel", key.channel, "err", err)
 			}
 
-			create.abandoned = err != nil && ctx.Err() != nil
+			create.abandoned, create.priority = err != nil && ctx.Err() != nil, user.Priority
 			m.registry.completeCreate(key, create, session, routeType, source, err)
 
 			if err != nil {
@@ -365,7 +402,7 @@ func (m *Manager) acquireSession(ctx context.Context, key sessionKey) (session S
 				return nil, false, err
 			}
 			observability.RecordStreamSessionStart(ctx, key.typ, routeType, source, "success")
-			slog.Info("stream session created", "type", key.typ, "channel", key.channel, "routeType", routeType, "source", source)
+			slog.Info("stream session created", "type", key.typ, "channel", key.channel, "transport", key.transport, "routeType", routeType, "source", source)
 			return session, false, nil
 		}
 	}
@@ -387,12 +424,16 @@ func sessionAlive(session Session) bool {
 	return true
 }
 
+// HasSession reports whether the channel's signaling can be read from a
+// session that is already open.
 func (m *Manager) HasSession(channelType, channel string) bool {
-	return m.registry.has(sessionKey{typ: channelType, channel: channel})
+	return m.registry.has(sessionKey{typ: channelType, channel: channel, transport: m.sources.SignalingTransport(channelType, channel)})
 }
 
+// GetExisting returns the open TS session of a channel, the only kind that
+// carries BML.
 func (m *Manager) GetExisting(channelType, channel string) (Session, bool) {
-	session, ok := m.registry.get(sessionKey{typ: channelType, channel: channel})
+	session, ok := m.registry.get(sessionKey{typ: channelType, channel: channel, transport: config.TransportTS})
 	if !ok || !sessionAlive(session) {
 		return nil, false
 	}

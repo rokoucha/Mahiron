@@ -231,3 +231,23 @@ func TestIPTVXMLTV(t *testing.T) {
 		}
 	}
 }
+
+func TestIPTVURLRequestsTSOnlyForMixedChannels(t *testing.T) {
+	tlv := config.ChannelRouteConfig{Type: "BS4K", Channel: "1", Transport: config.TransportTLV}
+	ts := config.ChannelRouteConfig{Type: "BS4K", Channel: "1", Transport: config.TransportTS}
+	for _, tc := range []struct {
+		name   string
+		routes []config.ChannelRouteConfig
+		want   string
+	}{
+		{"mixed", []config.ChannelRouteConfig{tlv, ts}, "&transport=ts"},
+		{"tlv only", []config.ChannelRouteConfig{tlv}, ""},
+		{"ts only", []config.ChannelRouteConfig{ts}, ""},
+	} {
+		handler := NewHandler(HandlerConfig{ServiceManager: service.NewManager(nil, config.ChannelsConfig{{Type: "BS4K", Channel: "1", Routes: tc.routes}})})
+		svc := &service.Service{Service: model.Service{Key: model.ServiceKey{NetworkID: 1, ServiceID: 101}}, ChannelType: "BS4K", ChannelId: "1"}
+		if got, want := handler.iptvServiceStreamURL("http://host/api", svc), "http://host/api/services/100101/stream?decode=1"+tc.want; got != want {
+			t.Errorf("%s: %s, want %s", tc.name, got, want)
+		}
+	}
+}

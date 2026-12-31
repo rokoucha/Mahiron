@@ -13,7 +13,7 @@ type stubStreamManager struct {
 	err error
 }
 
-func (s *stubStreamManager) GetOrCreate(context.Context, string, string) (stream.Session, error) {
+func (s *stubStreamManager) GetOrCreate(context.Context, string, string, string) (stream.Session, error) {
 	return nil, s.err
 }
 

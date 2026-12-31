@@ -651,6 +651,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -695,6 +696,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1087,6 +1089,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1132,6 +1135,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1299,6 +1303,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1346,6 +1351,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1400,6 +1406,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1455,6 +1462,7 @@ paths:
             maximum: 1
             minimum: 0
             type: integer
+        - $ref: "#/components/parameters/StreamTransport"
       responses:
         "200":
           description: OK
@@ -1616,6 +1624,12 @@ paths:
                 $ref: "#/components/schemas/Error"
 components:
   parameters:
+    StreamTransport:
+      name: transport
+      in: query
+      description: Stream format. Without it, the first available format in the order of the channel's routes.
+      schema:
+        $ref: "#/components/schemas/StreamTransport"
     DataBroadcastServiceID:
       name: id
       in: path
@@ -1646,6 +1660,11 @@ components:
       in: header
       schema: {type: string}
   schemas:
+    StreamTransport:
+      type: string
+      enum:
+        - ts
+        - tlv
     DataBroadcastEvent:
       description: >-
         The data of one data-broadcast server-sent event. Only the field named

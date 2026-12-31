@@ -6711,6 +6711,52 @@ func (o OptStatusTimerAccuracyM5) Or(d StatusTimerAccuracyM5) StatusTimerAccurac
 	return d
 }
 
+// NewOptStreamTransport returns new OptStreamTransport with value set to v.
+func NewOptStreamTransport(v StreamTransport) OptStreamTransport {
+	return OptStreamTransport{
+		Value: v,
+		Set:   true,
+	}
+}
+
+// OptStreamTransport is optional StreamTransport.
+type OptStreamTransport struct {
+	Value StreamTransport
+	Set   bool
+}
+
+// IsSet returns true if OptStreamTransport was set.
+func (o OptStreamTransport) IsSet() bool { return o.Set }
+
+// Reset unsets value.
+func (o *OptStreamTransport) Reset() {
+	var v StreamTransport
+	o.Value = v
+	o.Set = false
+}
+
+// SetTo sets value to v.
+func (o *OptStreamTransport) SetTo(v StreamTransport) {
+	o.Set = true
+	o.Value = v
+}
+
+// Get returns value and boolean that denotes whether value was set.
+func (o OptStreamTransport) Get() (v StreamTransport, ok bool) {
+	if !o.Set {
+		return v, false
+	}
+	return o.Value, true
+}
+
+// Or returns value if set, or given parameter if does not.
+func (o OptStreamTransport) Or(d StreamTransport) StreamTransport {
+	if v, ok := o.Get(); ok {
+		return v
+	}
+	return d
+}
+
 // NewOptString returns new OptString with value set to v.
 func NewOptString(v string) OptString {
 	return OptString{
@@ -8568,6 +8614,48 @@ func (s *StatusTimerAccuracyM5) SetMin(val OptFloat64) {
 // SetMax sets the value of Max.
 func (s *StatusTimerAccuracyM5) SetMax(val OptFloat64) {
 	s.Max = val
+}
+
+// Ref: #/components/schemas/StreamTransport
+type StreamTransport string
+
+const (
+	StreamTransportTs  StreamTransport = "ts"
+	StreamTransportTlv StreamTransport = "tlv"
+)
+
+// AllValues returns all StreamTransport values.
+func (StreamTransport) AllValues() []StreamTransport {
+	return []StreamTransport{
+		StreamTransportTs,
+		StreamTransportTlv,
+	}
+}
+
+// MarshalText implements encoding.TextMarshaler.
+func (s StreamTransport) MarshalText() ([]byte, error) {
+	switch s {
+	case StreamTransportTs:
+		return []byte(s), nil
+	case StreamTransportTlv:
+		return []byte(s), nil
+	default:
+		return nil, errors.Errorf("invalid value: %q", s)
+	}
+}
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (s *StreamTransport) UnmarshalText(data []byte) error {
+	switch StreamTransport(data) {
+	case StreamTransportTs:
+		*s = StreamTransportTs
+		return nil
+	case StreamTransportTlv:
+		*s = StreamTransportTlv
+		return nil
+	default:
+		return errors.Errorf("invalid value: %q", data)
+	}
 }
 
 type TransportStreamId int

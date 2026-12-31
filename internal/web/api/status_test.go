@@ -212,7 +212,7 @@ type fakeStatusStreamManager struct {
 	active int
 }
 
-func (m fakeStatusStreamManager) GetOrCreate(context.Context, string, string) (stream.Session, error) {
+func (m fakeStatusStreamManager) GetOrCreate(context.Context, string, string, string) (stream.Session, error) {
 	return nil, errors.New("unexpected GetOrCreate call")
 }
 

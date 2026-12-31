@@ -15,6 +15,7 @@ type routeSourceKey struct {
 	remote      string
 	typ         string
 	channel     string
+	transport   string
 	serviceID   string
 	tsmfRelTS   string
 	commandVars string
@@ -25,12 +26,13 @@ type sharedRouteSource struct {
 	decoders  tuner.DecoderCommands
 }
 
-func newRouteSourceKey(route config.ChannelRouteConfig) routeSourceKey {
+func newRouteSourceKey(route config.ChannelRouteConfig, transport string) routeSourceKey {
 	commandVars, _ := json.Marshal(route.CommandVars)
 	key := routeSourceKey{
 		remote:      route.Remote,
 		typ:         route.Type,
 		channel:     route.Channel,
+		transport:   transport,
 		commandVars: string(commandVars),
 	}
 	if route.ServiceId != nil {

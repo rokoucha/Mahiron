@@ -71,7 +71,9 @@ type ProgramManager interface {
 }
 
 type StreamManager interface {
-	GetOrCreate(context.Context, string, string) (stream.Session, error)
+	// GetOrCreate takes the channel's type, its ID and the transport; an
+	// empty transport accepts any format.
+	GetOrCreate(context.Context, string, string, string) (stream.Session, error)
 	GetExisting(string, string) (stream.Session, bool)
 	ActiveSessionCount() int
 }

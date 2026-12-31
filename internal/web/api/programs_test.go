@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -371,7 +372,7 @@ type fakeProgramStreamManager struct {
 	session fakeProgramStreamSession
 }
 
-func (m fakeProgramStreamManager) GetOrCreate(context.Context, string, string) (stream.Session, error) {
+func (m fakeProgramStreamManager) GetOrCreate(context.Context, string, string, string) (stream.Session, error) {
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -388,9 +389,12 @@ func (m fakeProgramStreamManager) ActiveSessionCount() int {
 
 type fakeProgramStreamSession struct {
 	stream.Session
-	data string
-	err  error
+	transport string
+	data      string
+	err       error
 }
+
+func (s fakeProgramStreamSession) Transport() string { return cmp.Or(s.transport, config.TransportTS) }
 
 func (s fakeProgramStreamSession) ChannelStream(context.Context, bool, io.Writer) error {
 	return errors.New("unexpected ChannelStream call")

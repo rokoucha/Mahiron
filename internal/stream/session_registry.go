@@ -10,8 +10,9 @@ import (
 )
 
 type sessionKey struct {
-	channel string
-	typ     string
+	channel   string
+	typ       string
+	transport string
 }
 
 type sessionEntry struct {
@@ -25,9 +26,16 @@ type sessionCreate struct {
 	done    chan struct{}
 	err     error
 	session Session
-	// abandoned reports that err comes from the creator's own context ending,
-	// so callers that joined the create should try themselves.
+	// abandoned reports that err comes from the creator's own context ending.
 	abandoned bool
+	// priority is the creator's, which decided whether a tuner could be taken.
+	priority int
+}
+
+// retryable reports whether a caller of the given priority that joined the
+// failed create may succeed by trying itself.
+func (c *sessionCreate) retryable(priority int) bool {
+	return c.abandoned || priority > c.priority && errors.Is(c.err, ErrTunerUnavailable)
 }
 
 // sessionRegistry tracks live stream sessions and coordinates the

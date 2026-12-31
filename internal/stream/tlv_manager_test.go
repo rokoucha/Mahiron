@@ -142,7 +142,7 @@ func TestTLVChannelCreatesTLVSession(t *testing.T) {
 	devices := &tlvEmitterRecorder{}
 	manager := tlvTestManager(t, devices, nil, "")
 
-	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestTLVChannelStreamPassesTLVThrough(t *testing.T) {
 	devices := &tlvEmitterRecorder{}
 	manager := tlvTestManager(t, devices, nil, "")
 
-	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestTLVChannelStreamRejectsTSSource(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
 
-	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestTLVDecodedStreamSharesOneDescrambler(t *testing.T) {
 	descramblers := &fakeDescramblerRecorder{}
 	manager := tlvTestManager(t, devices, descramblers, "b61-test")
 
-	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestTLVServiceStreamPassesThrough(t *testing.T) {
 	devices := &tlvEmitterRecorder{}
 	manager := tlvTestManager(t, devices, nil, "")
 
-	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101")
+	session, err := manager.GetOrCreate(context.Background(), "BS4K", "101", "")
 	if err != nil {
 		t.Fatal(err)
 	}

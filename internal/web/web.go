@@ -92,7 +92,7 @@ func NewWeb(config WebConfig) (http.Handler, error) {
 	mux.HandleFunc("GET /api/events", apiHandler.WriteEventsJSON)
 	// TLV (ISDB-S3) channel streams use application/octet-stream instead of
 	// the generated video/mp2t; see api.TLVStreamContentType.
-	mux.Handle("/api/", http.StripPrefix("/api", api.TLVStreamContentType(apiServer, config.ServiceManager, config.ProgramManager)))
+	mux.Handle("/api/", http.StripPrefix("/api", api.TLVStreamContentType(apiServer)))
 	if config.Pprof {
 		registerPprof(mux)
 	}

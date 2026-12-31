@@ -1,0 +1,5 @@
+- name: invalid
+  type: BS4K
+  channel: "1"
+  routes:
+    - {type: BS4K, channel: "1", transport: tlv, tsmfRelTs: 1}

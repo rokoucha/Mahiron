@@ -281,7 +281,7 @@ func TestNewWebFiltersHTTPSpans(t *testing.T) {
 
 type tracedTestStreamManager struct{ testStreamManager }
 
-func (tracedTestStreamManager) GetOrCreate(ctx context.Context, _, _ string) (stream.Session, error) {
+func (tracedTestStreamManager) GetOrCreate(ctx context.Context, _, _, _ string) (stream.Session, error) {
 	_, span := observability.StartSpan(ctx, observability.SpanStreamGetOrCreate)
 	defer span.End()
 	return nil, stream.ErrChannelNotFound
@@ -315,7 +315,7 @@ func TestNewWebUsesConfiguredMeterProvider(t *testing.T) {
 
 type testStreamManager struct{}
 
-func (testStreamManager) GetOrCreate(context.Context, string, string) (stream.Session, error) {
+func (testStreamManager) GetOrCreate(context.Context, string, string, string) (stream.Session, error) {
 	return nil, stream.ErrChannelNotFound
 }
 

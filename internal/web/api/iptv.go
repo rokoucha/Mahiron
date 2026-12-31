@@ -6,10 +6,12 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/21S1298001/mahiron/internal/config"
 	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/observability"
 	"github.com/21S1298001/mahiron/internal/program"
@@ -56,7 +58,7 @@ func (h *Handler) IptvLineupJSONGet(ctx context.Context) (apigen.IptvLineupJSONG
 		items[i] = apigen.IptvLineupItem{
 			GuideNumber: iptvGuideID(svc),
 			GuideName:   svc.Name,
-			URL:         iptvServiceStreamURL(baseURL, svc),
+			URL:         h.iptvServiceStreamURL(baseURL, svc),
 		}
 	}
 	return &items, nil
@@ -99,7 +101,7 @@ func (h *Handler) IptvPlaylistGet(ctx context.Context) (apigen.IptvPlaylistGetRe
 			m3uAttrEscape(chno),
 			m3uTextEscape(svc.Name),
 		)
-		fmt.Fprintf(&b, "%s\n", iptvServiceStreamURL(baseURL, svc))
+		fmt.Fprintf(&b, "%s\n", h.iptvServiceStreamURL(baseURL, svc))
 	}
 	return &apigen.IptvPlaylistGetOK{Data: strings.NewReader(b.String())}, nil
 }
@@ -135,8 +137,16 @@ func iptvGuideID(svc *service.Service) string {
 	return strconv.FormatInt(svc.ItemId(), 10)
 }
 
-func iptvServiceStreamURL(baseURL string, svc *service.Service) string {
-	return fmt.Sprintf("%s/services/%d/stream?decode=1", baseURL, svc.ItemId())
+// iptvServiceStreamURL asks for TS when the channel also has another format,
+// which IPTV clients cannot play.
+func (h *Handler) iptvServiceStreamURL(baseURL string, svc *service.Service) string {
+	url := fmt.Sprintf("%s/services/%d/stream?decode=1", baseURL, svc.ItemId())
+	if channel := resolveServiceChannel(h, svc); channel != nil {
+		if transports := channel.Transports(); len(transports) > 1 && slices.Contains(transports, config.TransportTS) {
+			url += "&transport=" + config.TransportTS
+		}
+	}
+	return url
 }
 
 func m3uAttrEscape(s string) string {

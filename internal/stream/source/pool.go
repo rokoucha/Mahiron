@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/21S1298001/mahiron/internal/config"
@@ -57,7 +58,7 @@ func (p *Pool) ScanRemoteServices(ctx context.Context, channelType, channel stri
 		return nil, true, ErrChannelNotFound
 	}
 	var lastErr error
-	for _, route := range channelConfig.EnabledRoutes() {
+	for _, route := range transportRoutes(channelConfig, channelConfig.SignalingTransport()) {
 		if route.Remote == "" {
 			return nil, false, nil
 		}
@@ -129,7 +130,8 @@ func NewPool(channels config.ChannelsConfig, tunerManager TunerManager, descramb
 	}
 }
 
-func (p *Pool) Acquire(ctx context.Context, channelType, channel string) (handle InputHandle, err error) {
+// Acquire selects a route that delivers transport and opens its input.
+func (p *Pool) Acquire(ctx context.Context, channelType, channel, transport string) (handle InputHandle, err error) {
 	ctx, span := observability.StartSpan(ctx, observability.SpanStreamSourceAcquire,
 		observability.AttrChannelType.String(channelType),
 		observability.AttrChannelID.String(channel),
@@ -142,7 +144,7 @@ func (p *Pool) Acquire(ctx context.Context, channelType, channel string) (handle
 		return nil, ErrChannelNotFound
 	}
 
-	selected, err := p.selectRoute(ctx, channelConfig)
+	selected, err := p.selectRoute(ctx, channelConfig, transport)
 	if err != nil {
 		return nil, err
 	}
@@ -152,16 +154,16 @@ func (p *Pool) Acquire(ctx context.Context, channelType, channel string) (handle
 	return p.localLease(channelType, channel, selected), nil
 }
 
-// CheckAvailable verifies that at least one route can currently be acquired
-// without reserving a tuner or creating a stream source.
-func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) error {
+// CheckAvailable verifies that at least one route delivering transport, or
+// any route when it is empty, can currently be acquired without reserving a tuner or creating a stream source.
+func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel, transport string) error {
 	ctx = p.withCurrentPriority(ctx)
 	channelConfig := p.findChannel(channelType, channel)
 	if channelConfig == nil {
 		return ErrChannelNotFound
 	}
 	var errs []error
-	for _, route := range channelConfig.EnabledRoutes() {
+	for _, route := range transportRoutes(channelConfig, transport) {
 		if route.Remote != "" {
 			client := p.remotes[route.Remote]
 			if client == nil {
@@ -175,7 +177,7 @@ func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) 
 			}
 			continue
 		}
-		key := newRouteSourceKey(route)
+		key := newRouteSourceKey(route, channelConfig.RouteTransport(route))
 		p.mu.Lock()
 		source := p.routeSources[key]
 		p.mu.Unlock()
@@ -222,11 +224,34 @@ func (p *Pool) remoteLease(channelType, channel string, selected routeSelection)
 	return newRemoteInputHandle(client, config.ChannelConfig{Type: channelType, Channel: channel}, selected.channel, selected.route.Remote, selected.route.Type, p.userRegistry()), nil
 }
 
-// IsTLVChannel reports whether the channel carries ISDB-S3 (MMT/TLV).
-// Unknown channels report false; not-found is handled via Acquire instead.
-func (p *Pool) IsTLVChannel(channelType, channel string) bool {
-	channelConfig := p.findChannel(channelType, channel)
-	return channelConfig != nil && config.IsTLVTransport(*channelConfig)
+// Transports returns the formats the channel can be received in, in the
+// order they are tried, and none for an unknown channel.
+func (p *Pool) Transports(channelType, channel string) []string {
+	if channelConfig := p.findChannel(channelType, channel); channelConfig != nil {
+		return channelConfig.Transports()
+	}
+	return nil
+}
+
+// SignalingTransport returns the format the channel's services, EPG and
+// logos are gathered from, and "" for an unknown channel.
+func (p *Pool) SignalingTransport(channelType, channel string) string {
+	if channelConfig := p.findChannel(channelType, channel); channelConfig != nil {
+		return channelConfig.SignalingTransport()
+	}
+	return ""
+}
+
+// transportRoutes returns the enabled routes that deliver transport, or all
+// of them when it is empty.
+func transportRoutes(channel *config.ChannelConfig, transport string) []config.ChannelRouteConfig {
+	routes := channel.EnabledRoutes()
+	if transport == "" {
+		return routes
+	}
+	return slices.DeleteFunc(routes, func(route config.ChannelRouteConfig) bool {
+		return channel.RouteTransport(route) != transport
+	})
 }
 
 // StoredEPG is conservative for mixed local/remote routes: a local fallback
@@ -237,14 +262,14 @@ func (p *Pool) StoredEPG(channelType, channel string) bool {
 }
 
 func (p *Pool) localLease(channelType, channel string, selected routeSelection) InputHandle {
-	decoderCommand := p.descramblerCommand(channelType, channel, selected)
+	decoderCommand := p.descramblerCommand(selected)
 
 	var descrambler Descrambler
 	if decoderCommand != "" && p.descramblerFactory != nil {
 		descrambler = p.descramblerFactory(decoderCommand)
 	}
 
-	slog.Debug("selected local stream route", "type", channelType, "channel", channel, "routeType", selected.route.Type, "decoder", decoderCommand != "", "tlv", p.IsTLVChannel(channelType, channel))
+	slog.Debug("selected local stream route", "type", channelType, "channel", channel, "routeType", selected.route.Type, "decoder", decoderCommand != "", "transport", selected.channel.Transport)
 	broadcast := selected.broadcast
 	if broadcast == nil {
 		broadcast = NewBroadcast(&tunerLiveSource{
@@ -326,16 +351,17 @@ func (p *Pool) findChannel(channelType, channel string) *config.ChannelConfig {
 	return nil
 }
 
-func (p *Pool) selectRoute(ctx context.Context, channel *config.ChannelConfig) (selected routeSelection, err error) {
+func (p *Pool) selectRoute(ctx context.Context, channel *config.ChannelConfig, transport string) (selected routeSelection, err error) {
+	routes := transportRoutes(channel, transport)
 	ctx, span := observability.StartSpan(ctx, observability.SpanStreamSourceSelectRoute,
 		observability.AttrChannelType.String(channel.Type),
 		observability.AttrChannelID.String(channel.Channel),
-		observability.AttrRouteCount.Int(len(channel.RoutesOrDefault())),
+		observability.AttrRouteCount.Int(len(routes)),
 	)
 	defer func() { observability.EndSpan(span, err) }()
 
 	var errs []error
-	for _, route := range channel.EnabledRoutes() {
+	for _, route := range routes {
 		selected, err := p.tryRoute(ctx, channel, route)
 		if err == nil {
 			return selected, nil
@@ -375,9 +401,9 @@ type routeSelection struct {
 }
 
 // descramblerCommand selects the external descramble command for the route.
-// TLV channels use the ACAS (STD-B61) command, TS channels the B-CAS command.
-func (p *Pool) descramblerCommand(channelType, channel string, selected routeSelection) string {
-	if p.IsTLVChannel(channelType, channel) {
+// TLV routes use the ACAS (STD-B61) command, TS routes the B-CAS command.
+func (p *Pool) descramblerCommand(selected routeSelection) string {
+	if selected.channel.Transport == config.TransportTLV {
 		if selected.decoders.AgentB61Decoder {
 			return ""
 		}
@@ -437,7 +463,7 @@ func (p *Pool) tryRemoteRoute(ctx context.Context, route config.ChannelRouteConf
 }
 
 func (p *Pool) tryLocalRoute(ctx context.Context, channel *config.ChannelConfig, route config.ChannelRouteConfig, routeChannel config.ChannelConfig) (routeSelection, error) {
-	key := newRouteSourceKey(route)
+	key := newRouteSourceKey(route, routeChannel.Transport)
 	source, finishCreate, err := p.beginRouteSourceCreate(ctx, key)
 	if err != nil {
 		return routeSelection{}, err
