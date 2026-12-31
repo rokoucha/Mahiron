@@ -2,7 +2,6 @@ package remote
 
 import (
 	"context"
-	"sort"
 
 	"github.com/21S1298001/mahiron/internal/bml"
 	"github.com/21S1298001/mahiron/internal/config"
@@ -12,7 +11,6 @@ import (
 	"github.com/21S1298001/mahiron/internal/stream/channel"
 	"github.com/21S1298001/mahiron/internal/stream/schedule"
 	"github.com/21S1298001/mahiron/internal/stream/source"
-	"github.com/21S1298001/mahiron/internal/tuner"
 )
 
 type SessionConfig struct {
@@ -28,7 +26,6 @@ type Session struct {
 	*channel.ChannelSession
 	client       *Client
 	input        source.ChannelInput
-	remote       string
 	routeChannel config.ChannelConfig
 }
 
@@ -44,27 +41,12 @@ func NewSession(config SessionConfig) *Session {
 		}),
 		client:       config.Client,
 		input:        config.Handle.Input(),
-		remote:       metadata.Remote,
 		routeChannel: metadata.RouteChannel,
 	}
 }
 
-func (s *Session) RemoteName() string { return s.remote }
-
-func (s *Session) MatchesTuner(status tuner.Status) bool {
-	return status.TunedChannelType == s.routeChannel.Type && status.TunedChannel == s.routeChannel.Channel ||
-		status.CurrentChannelType == s.routeChannel.Type && status.CurrentChannel == s.routeChannel.Channel
-}
-
-func (s *Session) Users() []tuner.User {
-	provider, ok := s.input.(interface{ Users() []tuner.User })
-	if !ok {
-		return nil
-	}
-	users := provider.Users()
-	sort.Slice(users, func(i, j int) bool { return users[i].ID < users[j].ID })
-	return users
-}
+// Input returns the input the session reads.
+func (s *Session) Input() source.ChannelInput { return s.input }
 
 // use keeps the session registered during an operation that only calls the
 // remote's API, and lets it go afterwards like a stream does.

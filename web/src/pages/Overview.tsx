@@ -218,7 +218,9 @@ export default function Overview({ dashboard }: { dashboard: DashboardState }) {
                           tuner.currentChannel,
                         )}{' '}
                         ·{' '}
-                        {tuner.isRemote && tuner.isUsing
+                        {tuner.isRemote &&
+                        tuner.isUsing &&
+                        tuner.users.length === 0
                           ? 'リモートで使用中'
                           : `${tuner.users.length}利用`}
                       </span>

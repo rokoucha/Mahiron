@@ -143,6 +143,9 @@ func (s *Session) newDecodedEngine() *fanout.Engine[signal] {
 // Transport reports the format of the session's streams.
 func (s *Session) Transport() string { return config.TransportTLV }
 
+// Input returns the input the session reads.
+func (s *Session) Input() source.ChannelInput { return s.input }
+
 // Type reports the public channel type this session was created for.
 func (s *Session) Type() string { return s.typ }
 

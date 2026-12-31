@@ -19,6 +19,18 @@ const (
 	upstreamPriorityRetryMax = time.Minute
 )
 
+// RemoteInput is a channel input served by a remote server.
+type RemoteInput interface {
+	ChannelInput
+	RemoteName() string
+	// RouteChannel is the channel as the remote names it.
+	RouteChannel() config.ChannelConfig
+	// UpstreamUserIDs are the tuner users the remote assigned to the open
+	// upstream streams.
+	UpstreamUserIDs() []string
+	Users() []tuner.User
+}
+
 // remoteInput serves a channel from a remote server. Its upstream connections
 // are shared by every local user of the session, so each one carries the
 // highest priority among those users, not the priority of whoever opened it.
@@ -42,7 +54,8 @@ type trackedUser struct {
 // upstreamConn is one open upstream stream. Only its own goroutine sends
 // priority updates, so they reach the upstream in order.
 type upstreamConn struct {
-	wake chan struct{}
+	userID string // guarded by remoteInput.mu; empty until the remote reports it
+	wake   chan struct{}
 }
 
 func newRemoteInput(client RemoteClient, channel config.ChannelConfig, remoteName string, registry *tuner.UserRegistry) *remoteInput {
@@ -74,6 +87,9 @@ func (i *remoteInput) Subscribe(ctx context.Context, variant StreamVariant, dst 
 	var once sync.Once
 	ctx = WithUpstreamUserReporter(connCtx, func(user UpstreamUser) {
 		once.Do(func() {
+			i.mu.Lock()
+			conn.userID = user.ID
+			i.mu.Unlock()
 			initial := 0
 			if user, ok := tuner.UserFromContext(connCtx); ok {
 				initial = user.Priority
@@ -215,9 +231,18 @@ func (i *remoteInput) priority(fallback int) int {
 
 func (i *remoteInput) RemoteName() string { return i.remote }
 
-func (i *remoteInput) MatchesTuner(status tuner.Status) bool {
-	return status.TunedChannelType == i.channel.Type && status.TunedChannel == i.channel.Channel ||
-		status.CurrentChannelType == i.channel.Type && status.CurrentChannel == i.channel.Channel
+func (i *remoteInput) RouteChannel() config.ChannelConfig { return i.channel }
+
+func (i *remoteInput) UpstreamUserIDs() []string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	var ids []string
+	for conn := range i.upstreams {
+		if conn.userID != "" {
+			ids = append(ids, conn.userID)
+		}
+	}
+	return ids
 }
 
 func (i *remoteInput) Users() []tuner.User {

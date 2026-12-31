@@ -170,8 +170,8 @@ func TestApiRemoteTunerUnmappedSelection(t *testing.T) {
 				status.CurrentChannelType, status.CurrentChannel = "CATV", selection
 			}
 			got := apiRemoteTuner(stream.RemoteTunerStatus{Remote: "living", Status: status}, 0, channels)
-			if !slices.Equal(got.Types, []string{"GR"}) {
-				t.Fatalf("types = %v", got.Types)
+			if !slices.Equal(got.Types, []string{"GR"}) || got.Name != "living" {
+				t.Fatalf("types = %v, name = %q", got.Types, got.Name)
 			}
 			if got.CurrentChannelType.Value != status.CurrentChannelType || got.CurrentChannel.Value != selection || got.CurrentChannel.Set != (selection != "") || got.CurrentChannelType.Set != (selection != "") {
 				t.Fatalf("unmapped selection changed: %+v", got)

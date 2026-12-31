@@ -389,7 +389,7 @@ func TestRemoteSessionTracksDataBroadcastObserver(t *testing.T) {
 		if event.Type != "snapshot" {
 			t.Fatalf("event type = %q, want snapshot", event.Type)
 		}
-		if got := session.Users(); len(got) != 1 || got[0].ID != user.ID {
+		if got := session.Input().(source.RemoteInput).Users(); len(got) != 1 || got[0].ID != user.ID {
 			t.Fatalf("users during observation = %+v", got)
 		}
 		return io.EOF
@@ -397,7 +397,7 @@ func TestRemoteSessionTracksDataBroadcastObserver(t *testing.T) {
 	if err != io.EOF {
 		t.Fatalf("ObserveDataBroadcast error = %v, want EOF", err)
 	}
-	if got := session.Users(); len(got) != 0 {
+	if got := session.Input().(source.RemoteInput).Users(); len(got) != 0 {
 		t.Fatalf("users after observation = %+v", got)
 	}
 }
