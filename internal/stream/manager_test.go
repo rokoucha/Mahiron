@@ -1502,12 +1502,16 @@ func TestRemoteSessionStaysWhileAnotherStreamUsesIt(t *testing.T) {
 	stopRaw, rawDone := stream(false)
 	time.Sleep(20 * time.Millisecond)
 	stopRaw()
-	<-rawDone
+	if err := <-rawDone; err != nil {
+		t.Fatal(err)
+	}
 	if got, ok := manager.GetExisting("GR", "27"); !ok || got != session {
 		t.Fatal("session was dropped while its decoded stream was in use")
 	}
 	stopDecoded()
-	<-decodedDone
+	if err := <-decodedDone; err != nil {
+		t.Fatal(err)
+	}
 	if manager.HasSession("GR", "27") {
 		t.Fatal("session outlived its last stream")
 	}
