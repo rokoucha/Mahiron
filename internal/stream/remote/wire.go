@@ -51,6 +51,12 @@ func (t remoteTuner) matchesRoute(channelType, channel string) bool {
 		t.CurrentChannelType == channelType && t.CurrentChannel == channel
 }
 
+// reportsChannel is false for servers such as mirakc, whose tuner list omits
+// the channel a busy tuner receives.
+func (t remoteTuner) reportsChannel() bool {
+	return t.TunedChannel != "" || t.CurrentChannel != ""
+}
+
 type remoteEvent struct {
 	Resource string          `json:"resource"`
 	Type     string          `json:"type"`

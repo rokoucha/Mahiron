@@ -909,7 +909,7 @@ func TestMirakcAvailabilityChecksTunersAfterPositiveHead(t *testing.T) {
 				if r.URL.Path != "/api/tuners" {
 					t.Fatalf("unexpected request: %s", r.URL)
 				}
-				return streamtest.StringResponse(http.StatusOK, fmt.Sprintf(`[{"types":["BS4K"],"isAvailable":true,"isFree":%t}]`, free)), nil
+				return streamtest.StringResponse(http.StatusOK, fmt.Sprintf(`[{"types":["BS4K"],"isAvailable":true,"isFree":%t,"currentChannelType":"BS4K","currentChannel":"45280"}]`, free)), nil
 			})}
 			ctx := tuner.WithUser(t.Context(), tuner.User{Priority: -1})
 			err := client.CheckAvailableForRoute(ctx, "BS4K", "45328")
@@ -951,12 +951,19 @@ func TestMirakcChannelStreamDistinguishesBusyTunerFromMissingChannel(t *testing.
 func TestMirakcAvailabilityPreservesHigherPriorityPreemption(t *testing.T) {
 	client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"})
 	client.httpClient = &http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-		if r.Method == http.MethodHead {
-			resp := streamtest.StringResponse(http.StatusOK, "")
-			resp.Header.Set("Server", "mirakc/4.0.0-dev.0")
-			return resp, nil
+		if r.URL.Path == "/api/tuners" {
+			return streamtest.StringResponse(http.StatusOK, `[{"types":["BS4K"],"isAvailable":true,"isFree":false,"users":[{"priority":-1}]}]`), nil
 		}
-		return streamtest.StringResponse(http.StatusOK, `[{"types":["BS4K"],"isAvailable":true,"isFree":false,"users":[{"priority":-1}]}]`), nil
+		status := http.StatusOK
+		if r.Method == http.MethodGet {
+			if r.Header.Get("X-Mirakurun-Priority") != "-1" {
+				t.Fatal("probed the stream although the tuner can be preempted")
+			}
+			status = http.StatusNotFound
+		}
+		resp := streamtest.StringResponse(status, "")
+		resp.Header.Set("Server", "mirakc/4.0.0-dev.0")
+		return resp, nil
 	})}
 	for _, priority := range []int{-1, 0} {
 		ctx := tuner.WithUser(t.Context(), tuner.User{Priority: priority})
@@ -964,6 +971,86 @@ func TestMirakcAvailabilityPreservesHigherPriorityPreemption(t *testing.T) {
 		if priority == 0 && err != nil || priority == -1 && !errors.Is(err, tuner.ErrTunerUnavailable) {
 			t.Fatalf("priority=%d err=%v", priority, err)
 		}
+	}
+}
+
+// A server without HEAD support has not confirmed the channel, so a busy tuner
+// with an unknown channel stays unavailable without opening a stream.
+func TestRemoteAvailabilityDoesNotProbeOtherServers(t *testing.T) {
+	client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"})
+	client.httpClient = &http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch {
+		case r.Method == http.MethodHead:
+			return streamtest.StringResponse(http.StatusMethodNotAllowed, ""), nil
+		case r.URL.Path == "/api/tuners":
+			return streamtest.StringResponse(http.StatusOK, `[{"types":["GR"],"isAvailable":true}]`), nil
+		}
+		t.Fatalf("unexpected request: %s %s", r.Method, r.URL)
+		return nil, nil
+	})}
+	if err := client.CheckAvailableForRoute(t.Context(), "GR", "27"); !errors.Is(err, tuner.ErrTunerUnavailable) {
+		t.Fatalf("error = %v, want %v", err, tuner.ErrTunerUnavailable)
+	}
+}
+
+type closeRecorder struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeRecorder) Close() error {
+	c.closed = true
+	return nil
+}
+
+// mirakc omits the channel of a busy tuner, so a stream request decides
+// whether the tuner is shared with the requested channel.
+func TestMirakcAvailabilityProbesBusyTunerWithUnknownChannel(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		tuner     string
+		status    int
+		wantProbe bool
+		probeErr  error
+		wantErr   error
+	}{
+		{name: "probe timeout", tuner: `{"types":["BS4K"],"isAvailable":true}`, probeErr: context.DeadlineExceeded, wantProbe: true, wantErr: tuner.ErrTunerUnavailable},
+		{name: "same channel", tuner: `{"types":["BS4K"],"isAvailable":true}`, status: http.StatusOK, wantProbe: true},
+		{name: "other channel", tuner: `{"types":["BS4K"],"isAvailable":true}`, status: http.StatusNotFound, wantProbe: true, wantErr: tuner.ErrTunerUnavailable},
+		{name: "reported other channel", tuner: `{"types":["BS4K"],"isAvailable":true,"currentChannelType":"BS4K","currentChannel":"45328"}`, wantErr: tuner.ErrTunerUnavailable},
+		{name: "faulty tuner", tuner: `{"types":["BS4K"],"isAvailable":true,"isFault":true}`, wantErr: tuner.ErrTunerUnavailable},
+		{name: "other type", tuner: `{"types":["GR"],"isAvailable":true}`, wantErr: tuner.ErrTunerUnavailable},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := &closeRecorder{Reader: strings.NewReader("tlv")}
+			probed := false
+			client := NewClient(config.RemoteConfig{URL: "http://remote.local/api"})
+			client.httpClient = &http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == "/api/tuners" {
+					return streamtest.StringResponse(http.StatusOK, "["+tt.tuner+"]"), nil
+				}
+				resp := streamtest.StringResponse(http.StatusOK, "")
+				if r.Method == http.MethodGet {
+					probed = true
+					if r.URL.Path != "/api/channels/BS4K/45280/stream" || r.Header.Get("X-Mirakurun-Priority") != "0" {
+						t.Fatalf("probe = %s priority %q", r.URL.Path, r.Header.Get("X-Mirakurun-Priority"))
+					}
+					if tt.probeErr != nil {
+						return nil, tt.probeErr
+					}
+					resp.StatusCode, resp.Body = tt.status, body
+				}
+				resp.Header.Set("Server", "mirakc/4.0.0-dev.0")
+				return resp, nil
+			})}
+			err := client.CheckAvailableForRoute(tuner.WithUser(t.Context(), tuner.User{}), "BS4K", "45280")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tt.wantErr)
+			}
+			if probed != tt.wantProbe || body.closed != (tt.wantProbe && tt.probeErr == nil) {
+				t.Fatalf("probed = %v, closed = %v, want %v", probed, body.closed, tt.wantProbe)
+			}
+		})
 	}
 }
 
