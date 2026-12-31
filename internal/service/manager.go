@@ -78,11 +78,21 @@ func (s *Manager) EPGSummary(ctx context.Context, staleAfter int64, now int64) (
 	return s.store.EPGSummary(ctx, staleAfter, now)
 }
 
+// ReconcileChannels drops the services of channels that are no longer
+// configured. Services stored under an alias belong to a renamed channel and
+// move to it, so they stay available with their logos until the next scan.
 func (s *Manager) ReconcileChannels(ctx context.Context) error {
 	active := make([]ChannelKey, 0, len(s.channels))
 	for _, channel := range s.channels {
-		if !config.IsChannelDisabled(channel) {
-			active = append(active, ChannelKey{Type: channel.Type, ID: channel.Channel})
+		if config.IsChannelDisabled(channel) {
+			continue
+		}
+		key := ChannelKey{Type: channel.Type, ID: channel.Channel}
+		active = append(active, key)
+		for _, alias := range channel.Aliases {
+			if err := s.store.MoveServices(ctx, ChannelKey{Type: alias.Type, ID: alias.Channel}, key); err != nil {
+				return err
+			}
 		}
 	}
 	removed, err := s.prunedServices(ctx, active)
@@ -131,14 +141,16 @@ func (s *Manager) GetChannels() config.ChannelsConfig {
 	return channels
 }
 
+// GetChannel returns the channel with the type and ID or with them as an
+// alias. Everything but API requests knows channels by the returned Type and
+// Channel only.
 func (s *Manager) GetChannel(channelType string, channelId string) *config.ChannelConfig {
-	for i := range s.channels {
-		if s.channels[i].Type == channelType && s.channels[i].Channel == channelId && !config.IsChannelDisabled(s.channels[i]) {
-			channel := s.channels[i]
-			return &channel
-		}
+	found := s.channels.Find(channelType, channelId)
+	if found == nil {
+		return nil
 	}
-	return nil
+	channel := *found
+	return &channel
 }
 
 func (s *Manager) GetServicesByChannel(ctx context.Context, channelType string, channelId string) ([]*Service, error) {

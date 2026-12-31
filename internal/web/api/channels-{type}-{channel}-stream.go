@@ -12,9 +12,13 @@ import (
 
 func (h *Handler) GetChannelStream(ctx context.Context, params apigen.GetChannelStreamParams) (apigen.GetChannelStreamRes, error) {
 	decode := shouldDecode(params.Decode)
-	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(params.Type, params.Channel), nil, nil)
+	channel := h.serviceManager.GetChannel(params.Type, params.Channel)
+	if channel == nil {
+		return &apigen.GetChannelStreamNotFound{}, nil
+	}
+	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, channel, nil, nil)
 	release := h.registerTunerUser(ctx)
-	session, err := h.streamManager.GetOrCreate(ctx, params.Type, params.Channel)
+	session, err := h.streamManager.GetOrCreate(ctx, channel.Type, channel.Channel)
 	if err != nil {
 		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
@@ -30,11 +34,11 @@ func (h *Handler) GetChannelStream(ctx context.Context, params apigen.GetChannel
 	go func() {
 		defer release()
 		defer func() { _ = fi.Close() }()
-		slog.Info("stream request started", "type", params.Type, "channel", params.Channel, "kind", "channel", "decode", decode, "userId", userID)
+		slog.Info("stream request started", "type", channel.Type, "channel", channel.Channel, "kind", "channel", "decode", decode, "userId", userID)
 		if err := session.ChannelStream(ctx, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) {
-			slog.Error("failed to stream channel", "type", params.Type, "channel", params.Channel, "err", err)
+			slog.Error("failed to stream channel", "type", channel.Type, "channel", channel.Channel, "err", err)
 		}
-		slog.Debug("stream request finished", "type", params.Type, "channel", params.Channel, "kind", "channel", "decode", decode, "userId", userID)
+		slog.Debug("stream request finished", "type", channel.Type, "channel", channel.Channel, "kind", "channel", "decode", decode, "userId", userID)
 	}()
 
 	return &apigen.GetChannelStreamOKHeaders{
@@ -48,9 +52,13 @@ func (h *Handler) GetChannelStream(ctx context.Context, params apigen.GetChannel
 func (h *Handler) GetServiceStreamByChannel(ctx context.Context, params apigen.GetServiceStreamByChannelParams) (apigen.GetServiceStreamByChannelRes, error) {
 	decode := shouldDecode(params.Decode)
 	serviceID := uint16(params.ID)
-	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, h.serviceManager.GetChannel(params.Type, params.Channel), nil, &serviceID)
+	channel := h.serviceManager.GetChannel(params.Type, params.Channel)
+	if channel == nil {
+		return &apigen.GetServiceStreamByChannelNotFound{}, nil
+	}
+	ctx, userID := tunerUserContext(ctx, params.XMirakurunPriority, decode, channel, nil, &serviceID)
 	release := h.registerTunerUser(ctx)
-	session, err := h.streamManager.GetOrCreate(ctx, params.Type, params.Channel)
+	session, err := h.streamManager.GetOrCreate(ctx, channel.Type, channel.Channel)
 	if err != nil {
 		release()
 		if errors.Is(err, stream.ErrChannelNotFound) {
@@ -66,11 +74,11 @@ func (h *Handler) GetServiceStreamByChannel(ctx context.Context, params apigen.G
 	go func() {
 		defer release()
 		defer func() { _ = fi.Close() }()
-		slog.Info("stream request started", "type", params.Type, "channel", params.Channel, "kind", "service", "serviceId", serviceID, "decode", decode, "userId", userID)
+		slog.Info("stream request started", "type", channel.Type, "channel", channel.Channel, "kind", "service", "serviceId", serviceID, "decode", decode, "userId", userID)
 		if err := session.ServiceStream(ctx, serviceID, decode, fi); err != nil && !errors.Is(err, io.ErrClosedPipe) {
-			slog.Error("failed to stream service by channel", "type", params.Type, "channel", params.Channel, "service", params.ID, "err", err)
+			slog.Error("failed to stream service by channel", "type", channel.Type, "channel", channel.Channel, "service", params.ID, "err", err)
 		}
-		slog.Debug("stream request finished", "type", params.Type, "channel", params.Channel, "kind", "service", "serviceId", serviceID, "decode", decode, "userId", userID)
+		slog.Debug("stream request finished", "type", channel.Type, "channel", channel.Channel, "kind", "service", "serviceId", serviceID, "decode", decode, "userId", userID)
 	}()
 
 	return &apigen.GetServiceStreamByChannelOKHeaders{
@@ -92,7 +100,7 @@ func (h *Handler) ChannelsTypeChannelStreamHead(ctx context.Context, params apig
 		CheckAvailable(context.Context, string, string) error
 	})
 	if ok {
-		if err := checker.CheckAvailable(ctx, params.Type, params.Channel); err != nil {
+		if err := checker.CheckAvailable(ctx, channel.Type, channel.Channel); err != nil {
 			if errors.Is(err, stream.ErrChannelNotFound) {
 				return &apigen.ChannelsTypeChannelStreamHeadNotFound{}, nil
 			}

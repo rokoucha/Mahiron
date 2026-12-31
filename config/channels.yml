@@ -79,3 +79,7 @@
   channel: C101
   tsmfRelTs: 1
   isDisabled: false
+  # 以前の種類と番号でも参照できるようにする
+  aliases:
+    - type: EXT1
+      channel: C101

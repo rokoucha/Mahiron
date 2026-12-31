@@ -20,6 +20,8 @@ type Store interface {
 	UpsertCommonDataAnnouncement(ctx context.Context, announcement CommonDataAnnouncement) error
 	EPGSummary(ctx context.Context, staleAfter int64, now int64) (stale, failed int, lastSuccess *int64, err error)
 	ReplaceChannelServices(ctx context.Context, channelType, channelId string, services []*Service) error
+	// MoveServices reassigns the services of one channel to another.
+	MoveServices(ctx context.Context, from, to ChannelKey) error
 	PruneChannels(ctx context.Context, active []ChannelKey) error
 	SetEPGAttempt(ctx context.Context, networkID, serviceID uint16, attemptedAt int64, lastError string) error
 	SetEPGSuccess(ctx context.Context, networkID, serviceID uint16, succeededAt int64) error

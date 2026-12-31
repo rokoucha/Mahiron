@@ -171,6 +171,41 @@ func TestServiceManagerReconcileChannelsPrunesRemovedAndDisabled(t *testing.T) {
 	}
 }
 
+func TestServiceManagerReconcileChannelsMovesServicesOfRenamedChannel(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.OpenInMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	store := NewSQLiteStore(database)
+	key := model.ServiceKey{NetworkID: 4, StreamID: 0x4010, ServiceID: 101}
+	if err := store.ReplaceChannelServices(ctx, "EXT1", "43", []*Service{{
+		Id:      "0000400101",
+		Service: model.Service{Key: key, Logo: &model.LogoRef{LogoID: 42, Version: new(uint16(3)), DownloadDataID: new(uint16(0x1234))}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpsertLogo(ctx, key, model.Logo{LogoID: 42, LogoType: 5, Version: 3, DownloadDataID: 0x1234, Data: []byte("png")}, 1000); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewManager(store, config.ChannelsConfig{
+		{Type: "CATV", Channel: "43", Aliases: []config.ChannelAlias{{Type: "EXT1", Channel: "43"}}},
+	})
+	for range 2 {
+		if err := manager.ReconcileChannels(ctx); err != nil {
+			t.Fatal(err)
+		}
+		services, err := manager.GetServicesByChannel(ctx, "CATV", "43")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(services) != 1 || !services[0].HasLogoData {
+			t.Fatalf("services = %#v, want the renamed channel's service with its logo", services)
+		}
+	}
+}
+
 func TestServiceManagerEPGStatus(t *testing.T) {
 	ctx := context.Background()
 	database, err := db.OpenInMemory()
