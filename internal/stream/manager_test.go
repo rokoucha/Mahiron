@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1468,7 +1470,7 @@ func TestRemoteSessionReselectsRouteAfterLastUse(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := session.(*remote.Session).RemoteName(); got != want {
+				if got := session.(*remote.Session).Input().(source.RemoteInput).RemoteName(); got != want {
 					t.Fatalf("remote = %s, want %s", got, want)
 				}
 				if err := session.ChannelStream(t.Context(), decode, io.Discard); err != nil {
@@ -1710,6 +1712,88 @@ func TestOnlySignalingFormatUpdatesEvents(t *testing.T) {
 	} {
 		if events, _ := manager.updatersFor(key); (events != nil) != want {
 			t.Errorf("%+v: updates events = %v, want %v", key, events != nil, want)
+		}
+	}
+}
+
+// The remote answers streams with the tuner user "upstream-1" and lists tuners.
+func remoteTunersManager(t *testing.T, transport, tuners string) *Manager {
+	t.Helper()
+	previous := newRemoteClient
+	t.Cleanup(func() { newRemoteClient = previous })
+	newRemoteClient = func(cfg config.RemoteConfig) *remote.Client {
+		return remote.NewClient(cfg, remote.WithHTTPClient(&http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			switch {
+			case r.URL.Path == "/api/tuners":
+				return streamtest.StringResponse(http.StatusOK, tuners), nil
+			case r.URL.Path == "/api/events/stream":
+				return streamtest.StringResponse(http.StatusNotFound, ""), nil
+			}
+			response := streamtest.StringResponse(http.StatusOK, "")
+			response.Header = http.Header{"X-Mirakurun-Tuner-User-Id": {"upstream-1"}}
+			if r.Method == http.MethodGet {
+				body, writer := io.Pipe()
+				context.AfterFunc(r.Context(), func() { _ = writer.CloseWithError(r.Context().Err()) })
+				response.Body = body
+			}
+			return response, nil
+		})}))
+	}
+	return NewManager(ManagerConfig{
+		Channels: config.ChannelsConfig{{Type: "GR", Channel: "27", Routes: []config.ChannelRouteConfig{{Remote: "a", Type: "SKY", Channel: "C1", Transport: transport}}}},
+		Remotes:  config.RemotesConfig{{Name: "a", URL: "http://a/api"}},
+	})
+}
+
+func TestRemoteTunerStatusesShowLocalUsers(t *testing.T) {
+	tests := []struct {
+		name, tuners string
+		want         []string // tuner name, channel and users of each tuner
+	}{
+		{"upstream user", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"other","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"upstream-1"}]}]`, []string{"t0 C1 0", "t1 C1 1"}},
+		{"channel of the users", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"users":[{"id":"x","streamSetting":{"channel":{"type":"SKY","channel":"C2"}}}]},{"index":1,"name":"t1","types":["SKY"],"isUsing":true,"users":[{"id":"y","streamSetting":{"channel":{"type":"SKY","channel":"C1"}}}]}]`, []string{"t0 C2 0", "t1 C1 1"}},
+		{"only tuner, outdated", `[{"index":0,"name":"t0","types":["SKY"],"isFree":true}]`, []string{"t0 C1 1"}},
+		{"unlisted tuner", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true,"currentChannelType":"SKY","currentChannel":"C2"}]`, []string{"t0 C2 0", " C1 1"}},
+		{"undecidable", `[{"index":0,"name":"t0","types":["SKY"],"isUsing":true},{"index":1,"name":"t1","types":["SKY"],"isUsing":true}]`, []string{"t0  0", "t1  0", " C1 1"}},
+	}
+	for _, tt := range tests {
+		for _, transport := range []string{config.TransportTS, config.TransportTLV} {
+			t.Run(tt.name+" "+transport, func(t *testing.T) {
+				manager := remoteTunersManager(t, transport, tt.tuners)
+				manager.StartRemoteProgramEventSync(t.Context())
+				ctx, cancel := context.WithCancel(tuner.WithUser(t.Context(), tuner.User{ID: "viewer"}))
+				session, err := manager.GetOrCreate(ctx, "GR", "27", "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					_ = session.ChannelStream(ctx, false, io.Discard)
+				}()
+				var got []string
+				deadline := time.Now().Add(2 * time.Second)
+				for !slices.Equal(got, tt.want) && time.Now().Before(deadline) {
+					time.Sleep(5 * time.Millisecond)
+					got = nil
+					for _, item := range manager.RemoteTunerStatuses(ctx) {
+						got = append(got, fmt.Sprintf("%s %s %d", item.Status.Name, item.Status.CurrentChannel, len(item.Status.Users)))
+						if len(item.Status.Users) > 0 && (!item.Status.IsUsing || item.Status.IsFree) {
+							t.Errorf("tuner with a user is not in use: %+v", item.Status)
+						}
+					}
+				}
+				if !slices.Equal(got, tt.want) {
+					t.Errorf("tuners = %q, want %q", got, tt.want)
+				}
+				cancel()
+				<-done
+				for _, item := range manager.RemoteTunerStatuses(t.Context()) {
+					if len(item.Status.Users) != 0 || item.Status.Name == "" {
+						t.Errorf("tuner kept its user after the stream: %+v", item.Status)
+					}
+				}
+			})
 		}
 	}
 }

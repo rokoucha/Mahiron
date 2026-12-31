@@ -394,6 +394,10 @@ func (c *Client) ListServicePrograms(ctx context.Context, networkID, serviceID u
 	return programs, nil
 }
 
+// ErrEventsUnsupported is returned by StreamEvents for a server without the
+// Mirakurun event stream, such as mirakc.
+var ErrEventsUnsupported = errors.New("remote has no event stream")
+
 // StreamEvents subscribes once to the unfiltered Mirakurun-compatible event
 // stream and dispatches the resource types Mahiron uses.
 func (c *Client) StreamEvents(ctx context.Context, connected func(), updater ProgramUpdater, updateTuner func(string, tuner.Status)) error {
@@ -406,6 +410,9 @@ func (c *Client) StreamEvents(ctx context.Context, connected func(), updater Pro
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return ErrEventsUnsupported
+	}
 	if err := remoteStatusError(resp.StatusCode, resp.Status); err != nil {
 		return err
 	}

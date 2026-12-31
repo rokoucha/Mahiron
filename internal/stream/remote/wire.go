@@ -17,7 +17,14 @@ import (
 
 type remoteTuner struct {
 	Users []struct {
-		Priority int `json:"priority"`
+		ID            string `json:"id"`
+		Priority      int    `json:"priority"`
+		StreamSetting struct {
+			Channel struct {
+				Type    string `json:"type"`
+				Channel string `json:"channel"`
+			} `json:"channel"`
+		} `json:"streamSetting"`
 	} `json:"users"`
 	Index              int      `json:"index"`
 	Name               string   `json:"name"`
@@ -35,12 +42,20 @@ type remoteTuner struct {
 }
 
 func (t remoteTuner) Status() tuner.Status {
-	return tuner.Status{
+	status := tuner.Status{
 		Index: t.Index, Name: t.Name, Types: t.Types, Command: t.Command, PID: t.PID,
 		IsAvailable: t.IsAvailable, IsFree: t.IsFree, IsUsing: t.IsUsing, IsFault: t.IsFault,
 		CurrentChannelType: t.CurrentChannelType, CurrentChannel: t.CurrentChannel,
 		TunedChannelType: t.TunedChannelType, TunedChannel: t.TunedChannel,
 	}
+	for _, user := range t.Users {
+		status.Users = append(status.Users, tuner.User{ID: user.ID, Priority: user.Priority})
+		// Mirakurun reports the received channel only on the tuner's users.
+		if channel := user.StreamSetting.Channel; status.CurrentChannel == "" && channel.Channel != "" {
+			status.CurrentChannelType, status.CurrentChannel = channel.Type, channel.Channel
+		}
+	}
+	return status
 }
 
 func (t remoteTuner) matchesRoute(channelType, channel string) bool {

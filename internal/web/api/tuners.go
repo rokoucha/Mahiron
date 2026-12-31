@@ -70,7 +70,10 @@ func apiRemoteTuner(remote stream.RemoteTunerStatus, position int, channels conf
 	// distinct from local tuners without making remote tuner process endpoints
 	// accidentally address a local device.
 	result.Index = -position - 1
-	result.Name = remote.Remote + " / " + remote.Status.Name
+	result.Name = remote.Remote
+	if remote.Status.Name != "" {
+		result.Name += " / " + remote.Status.Name
+	}
 	result.IsRemote = true
 	return result
 }
