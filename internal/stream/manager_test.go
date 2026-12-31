@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1426,3 +1427,140 @@ func TestEPGSelectedSessionDeclaresStoredSource(t *testing.T) {
 }
 
 func (storedScheduleSession) Alive() bool { return true }
+
+// remoteRoutesManager serves GR/27 from remotes a and b, in that order, and
+// answers each availability check with the remote's current status.
+func remoteRoutesManager(t *testing.T, status func(host string) int, open func(host string, r *http.Request) io.ReadCloser) *Manager {
+	t.Helper()
+	previous := newRemoteClient
+	t.Cleanup(func() { newRemoteClient = previous })
+	newRemoteClient = func(cfg config.RemoteConfig) *remote.Client {
+		return remote.NewClient(cfg, remote.WithHTTPClient(&http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
+			response := streamtest.StringResponse(status(r.URL.Host), "")
+			if r.Method == http.MethodGet && response.StatusCode == http.StatusOK {
+				response.Body = open(r.URL.Host, r)
+			}
+			return response, nil
+		})}))
+	}
+	return NewManager(ManagerConfig{
+		Channels: config.ChannelsConfig{{Type: "GR", Channel: "27", Routes: []config.ChannelRouteConfig{{Remote: "a", Type: "GR", Channel: "27"}, {Remote: "b", Type: "GR", Channel: "27"}}}},
+		Remotes:  config.RemotesConfig{{Name: "a", URL: "http://a/api"}, {Name: "b", URL: "http://b/api"}},
+	})
+}
+
+func TestRemoteSessionReselectsRouteAfterLastUse(t *testing.T) {
+	for _, decode := range []bool{false, true} {
+		t.Run(map[bool]string{false: "raw", true: "decoded"}[decode], func(t *testing.T) {
+			var busy atomic.Bool
+			packet := streamtest.TestPacket(0x0100, 1)
+			manager := remoteRoutesManager(t, func(host string) int {
+				if host == "a" && busy.Load() {
+					return http.StatusServiceUnavailable
+				}
+				return http.StatusOK
+			}, func(string, *http.Request) io.ReadCloser { return io.NopCloser(bytes.NewReader(packet)) })
+			for _, want := range []string{"a", "b", "a"} {
+				busy.Store(want == "b")
+				session, err := manager.GetOrCreate(t.Context(), "GR", "27")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := session.(*remote.Session).RemoteName(); got != want {
+					t.Fatalf("remote = %s, want %s", got, want)
+				}
+				if err := session.ChannelStream(t.Context(), decode, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				if manager.HasSession("GR", "27") {
+					t.Fatal("idle remote session stayed registered")
+				}
+			}
+		})
+	}
+}
+
+func TestRemoteSessionStaysWhileAnotherStreamUsesIt(t *testing.T) {
+	manager := remoteRoutesManager(t, func(string) int { return http.StatusOK }, func(_ string, r *http.Request) io.ReadCloser {
+		body, w := io.Pipe()
+		context.AfterFunc(r.Context(), func() { _ = w.CloseWithError(r.Context().Err()) })
+		return body
+	})
+	session, err := manager.GetOrCreate(t.Context(), "GR", "27")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := func(decode bool) (context.CancelFunc, <-chan error) {
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- session.ChannelStream(ctx, decode, io.Discard) }()
+		return cancel, done
+	}
+	stopDecoded, decodedDone := stream(true)
+	stopRaw, rawDone := stream(false)
+	time.Sleep(20 * time.Millisecond)
+	stopRaw()
+	<-rawDone
+	if got, ok := manager.GetExisting("GR", "27"); !ok || got != session {
+		t.Fatal("session was dropped while its decoded stream was in use")
+	}
+	stopDecoded()
+	<-decodedDone
+	if manager.HasSession("GR", "27") {
+		t.Fatal("session outlived its last stream")
+	}
+}
+
+func TestJoinedCreateRetriesWhenItsCreatorLeaves(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	manager := remoteRoutesManager(t, func(string) int {
+		if calls.Add(1) == 1 {
+			close(entered)
+			<-release
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	}, func(string, *http.Request) io.ReadCloser { return http.NoBody })
+	creatorCtx, leave := context.WithCancel(t.Context())
+	creatorDone := make(chan error, 1)
+	go func() {
+		_, err := manager.GetOrCreate(creatorCtx, "GR", "27")
+		creatorDone <- err
+	}()
+	<-entered
+	joinedDone := make(chan error, 1)
+	go func() {
+		_, err := manager.GetOrCreate(t.Context(), "GR", "27")
+		joinedDone <- err
+	}()
+	time.Sleep(20 * time.Millisecond) // let it join the create
+	leave()
+	close(release)
+	if err := <-creatorDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("creator: %v", err)
+	}
+	if err := <-joinedDone; err != nil {
+		t.Fatalf("joined request failed with its creator: %v", err)
+	}
+}
+
+func TestNonWaitingRequestDoesNotJoinWaitingOne(t *testing.T) {
+	manager := remoteRoutesManager(t, func(string) int { return http.StatusServiceUnavailable }, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	waiting := make(chan error, 1)
+	go func() {
+		_, err := manager.GetOrCreateWait(ctx, "GR", "27")
+		waiting <- err
+	}()
+	time.Sleep(20 * time.Millisecond)
+	requestCtx, cancelRequest := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancelRequest()
+	if _, err := manager.GetOrCreate(requestCtx, "GR", "27"); !errors.Is(err, tuner.ErrTunerUnavailable) {
+		t.Fatalf("request: %v", err)
+	}
+	cancel()
+	if err := <-waiting; !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting: %v", err)
+	}
+}

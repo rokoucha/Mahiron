@@ -25,6 +25,9 @@ type sessionCreate struct {
 	done    chan struct{}
 	err     error
 	session Session
+	// abandoned reports that err comes from the creator's own context ending,
+	// so callers that joined the create should try themselves.
+	abandoned bool
 }
 
 // sessionRegistry tracks live stream sessions and coordinates the
@@ -106,12 +109,6 @@ func (r *sessionRegistry) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.sessions)
-}
-
-func (r *sessionRegistry) remove(key sessionKey) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.removeLocked(key)
 }
 
 // removeIfSame evicts the registry entry for key only if it still holds the

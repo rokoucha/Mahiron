@@ -294,7 +294,32 @@ func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, 
 	}()
 
 	key := sessionKey{typ: channelType, channel: channel}
+	for {
+		session, reused, err := m.acquireSession(ctx, key)
+		// Waiting happens here, outside the shared create, so a caller that
+		// does not wait never joins one that does.
+		if err != nil && wait && errors.Is(err, ErrTunerUnavailable) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(sessionRetryInterval):
+				continue
+			}
+		}
+		recordStart = err != nil
+		if err == nil && reused {
+			slog.Debug("reusing stream session", "type", channelType, "channel", channel)
+		}
+		return session, err
+	}
+}
 
+// sessionRetryInterval paces a waiting acquisition while every tuner is busy.
+const sessionRetryInterval = 100 * time.Millisecond
+
+// acquireSession returns the live session of key or creates one, without
+// waiting for a busy tuner. Concurrent calls share one create.
+func (m *Manager) acquireSession(ctx context.Context, key sessionKey) (session Session, reused bool, err error) {
 	const maxAttempts = 3
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		res := m.registry.acquire(key)
@@ -304,53 +329,53 @@ func (m *Manager) getOrCreate(ctx context.Context, channelType, channel string, 
 				m.registry.removeIfSame(key, res.entry.session)
 				continue
 			}
-			recordStart = false
-			slog.Debug("reusing stream session", "type", channelType, "channel", channel)
-			return res.entry.session, nil
+			return res.entry.session, true, nil
 		case res.shuttingDown:
-			return nil, ErrStreamManagerShutdown
+			return nil, false, ErrStreamManagerShutdown
 		case res.pending != nil:
 			select {
 			case <-res.pending.done:
-				if res.pending.err != nil {
-					return nil, res.pending.err
+				if res.pending.abandoned && ctx.Err() == nil {
+					attempt--
+					continue
 				}
-				recordStart = false
-				slog.Debug("reusing stream session", "type", channelType, "channel", channel)
-				return res.pending.session, nil
+				if res.pending.err != nil {
+					return nil, false, res.pending.err
+				}
+				return res.pending.session, true, nil
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				return nil, false, ctx.Err()
 			}
 		default:
 			create := res.create
 
-			slog.Debug("creating stream session", "type", channelType, "channel", channel, "wait", wait)
-			session, routeType, source, err := m.createSession(ctx, key, channelType, channel, wait)
+			slog.Debug("creating stream session", "type", key.typ, "channel", key.channel)
+			session, routeType, source, err := m.createSession(ctx, key)
 			if err != nil {
-				slog.Debug("failed to acquire stream source", "type", channelType, "channel", channel, "wait", wait, "err", err)
+				slog.Debug("failed to acquire stream source", "type", key.typ, "channel", key.channel, "err", err)
 			}
 
+			create.abandoned = err != nil && ctx.Err() != nil
 			m.registry.completeCreate(key, create, session, routeType, source, err)
 
 			if err != nil {
 				if errors.Is(err, errBroadcastStopped) && attempt < maxAttempts-1 {
 					continue
 				}
-				return nil, err
+				return nil, false, err
 			}
-			observability.RecordStreamSessionStart(ctx, channelType, routeType, source, "success")
-			recordStart = false
-			slog.Info("stream session created", "type", channelType, "channel", channel, "routeType", routeType, "source", source)
-			return session, nil
+			observability.RecordStreamSessionStart(ctx, key.typ, routeType, source, "success")
+			slog.Info("stream session created", "type", key.typ, "channel", key.channel, "routeType", routeType, "source", source)
+			return session, false, nil
 		}
 	}
-	return nil, ErrSessionAcquireFailed
+	return nil, false, ErrSessionAcquireFailed
 }
 
 // aliveChecker is implemented by session types that can outlive their
 // underlying resources and go dead before being evicted from the session
 // registry (see channel.ChannelSession.Alive). Sessions without a lifecycle race
-// (e.g. remote sessions) are treated as always alive.
+// are treated as always alive.
 type aliveChecker interface {
 	Alive() bool
 }
@@ -465,11 +490,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	}
 	m.registry.clear()
 	return result
-}
-
-func (m *Manager) remove(key sessionKey) {
-	m.registry.remove(key)
-	slog.Debug("stream session removed", "type", key.typ, "channel", key.channel)
 }
 
 func streamSessionStartResult(err error) string {

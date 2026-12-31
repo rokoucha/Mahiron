@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"time"
 
 	"github.com/21S1298001/mahiron/internal/config"
 	"github.com/21S1298001/mahiron/internal/job/run"
@@ -130,11 +129,10 @@ func NewPool(channels config.ChannelsConfig, tunerManager TunerManager, descramb
 	}
 }
 
-func (p *Pool) Acquire(ctx context.Context, channelType, channel string, wait bool) (handle InputHandle, err error) {
+func (p *Pool) Acquire(ctx context.Context, channelType, channel string) (handle InputHandle, err error) {
 	ctx, span := observability.StartSpan(ctx, observability.SpanStreamSourceAcquire,
 		observability.AttrChannelType.String(channelType),
 		observability.AttrChannelID.String(channel),
-		observability.AttrWait.Bool(wait),
 	)
 	defer func() { observability.EndSpan(span, err) }()
 
@@ -144,7 +142,7 @@ func (p *Pool) Acquire(ctx context.Context, channelType, channel string, wait bo
 		return nil, ErrChannelNotFound
 	}
 
-	selected, err := p.selectRoute(ctx, channelConfig, wait)
+	selected, err := p.selectRoute(ctx, channelConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -162,18 +160,18 @@ func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) 
 	if channelConfig == nil {
 		return ErrChannelNotFound
 	}
-	var lastErr error
+	var errs []error
 	for _, route := range channelConfig.EnabledRoutes() {
 		if route.Remote != "" {
 			client := p.remotes[route.Remote]
 			if client == nil {
-				lastErr = tuner.ErrTunerNotFound
+				errs = append(errs, tuner.ErrTunerNotFound)
 				continue
 			}
 			if err := client.CheckAvailableForRoute(ctx, route.Type, route.Channel); err == nil {
 				return nil
 			} else {
-				lastErr = err
+				errs = append(errs, err)
 			}
 			continue
 		}
@@ -188,7 +186,7 @@ func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) 
 			if err := checker.CheckAvailable(ctx, route.Type); err == nil {
 				return nil
 			} else {
-				lastErr = err
+				errs = append(errs, err)
 			}
 			continue
 		}
@@ -196,10 +194,7 @@ func (p *Pool) CheckAvailable(ctx context.Context, channelType, channel string) 
 		// without allocating a device, so preserve their historical behavior.
 		return nil
 	}
-	if lastErr != nil {
-		return lastErr
-	}
-	return ErrChannelNotFound
+	return FallbackError(errs)
 }
 
 // Shutdown stops physical inputs owned by the pool. Releasing an individual
@@ -331,40 +326,44 @@ func (p *Pool) findChannel(channelType, channel string) *config.ChannelConfig {
 	return nil
 }
 
-func (p *Pool) selectRoute(ctx context.Context, channel *config.ChannelConfig, wait bool) (selected routeSelection, err error) {
+func (p *Pool) selectRoute(ctx context.Context, channel *config.ChannelConfig) (selected routeSelection, err error) {
 	ctx, span := observability.StartSpan(ctx, observability.SpanStreamSourceSelectRoute,
 		observability.AttrChannelType.String(channel.Type),
 		observability.AttrChannelID.String(channel.Channel),
-		observability.AttrWait.Bool(wait),
 		observability.AttrRouteCount.Int(len(channel.RoutesOrDefault())),
 	)
 	defer func() { observability.EndSpan(span, err) }()
 
-	routes := channel.EnabledRoutes()
-	for {
-		var lastErr error
-		unavailable := false
-		for _, route := range routes {
-			selected, err := p.tryRoute(ctx, channel, route, wait)
-			if err == nil {
-				return selected, nil
-			}
-			slog.Debug("stream route unavailable", "type", channel.Type, "channel", channel.Channel, "routeType", route.Type, "remote", route.Remote, "err", err)
-			if errors.Is(err, tuner.ErrTunerUnavailable) {
-				unavailable = true
-			}
-			lastErr = err
+	var errs []error
+	for _, route := range channel.EnabledRoutes() {
+		selected, err := p.tryRoute(ctx, channel, route)
+		if err == nil {
+			return selected, nil
 		}
-		if !wait || !unavailable {
-			if lastErr != nil {
-				return routeSelection{}, lastErr
-			}
-			return routeSelection{}, ErrChannelNotFound
+		slog.Debug("stream route unavailable", "type", channel.Type, "channel", channel.Channel, "routeType", route.Type, "remote", route.Remote, "err", err)
+		if ctx.Err() != nil {
+			return routeSelection{}, ctx.Err()
 		}
-		if err := waitForRouteRetry(ctx, channel); err != nil {
-			return routeSelection{}, err
+		errs = append(errs, err)
+	}
+	return routeSelection{}, FallbackError(errs)
+}
+
+// FallbackError picks the error to report once every alternative failed, in
+// the order they were tried. A busy tuner wins since retrying can help;
+// otherwise the first error that says more than "not found".
+func FallbackError(errs []error) error {
+	for _, err := range errs {
+		if errors.Is(err, tuner.ErrTunerUnavailable) {
+			return err
 		}
 	}
+	for _, err := range errs {
+		if !errors.Is(err, ErrChannelNotFound) {
+			return err
+		}
+	}
+	return ErrChannelNotFound
 }
 
 type routeSelection struct {
@@ -402,7 +401,7 @@ func (p *Pool) descramblerCommand(channelType, channel string, selected routeSel
 	return ""
 }
 
-func (p *Pool) tryRoute(ctx context.Context, channel *config.ChannelConfig, route config.ChannelRouteConfig, wait bool) (selected routeSelection, err error) {
+func (p *Pool) tryRoute(ctx context.Context, channel *config.ChannelConfig, route config.ChannelRouteConfig) (selected routeSelection, err error) {
 	routeChannel := channel.RouteChannelConfig(route)
 	routeCtx, routeSpan := observability.StartSpan(ctx, observability.SpanStreamSourceTryRoute,
 		observability.AttrChannelType.String(channel.Type),
@@ -413,7 +412,7 @@ func (p *Pool) tryRoute(ctx context.Context, channel *config.ChannelConfig, rout
 	)
 	defer func() { observability.EndSpan(routeSpan, err) }()
 
-	slog.Debug("trying stream route", "type", channel.Type, "channel", channel.Channel, "routeType", route.Type, "remote", route.Remote, "wait", wait)
+	slog.Debug("trying stream route", "type", channel.Type, "channel", channel.Channel, "routeType", route.Type, "remote", route.Remote)
 	if route.Remote != "" {
 		selected, err = p.tryRemoteRoute(routeCtx, route, routeChannel)
 	} else {
@@ -452,8 +451,8 @@ func (p *Pool) tryLocalRoute(ctx context.Context, channel *config.ChannelConfig,
 	var device TunerDevice
 	var decoders tuner.DecoderCommands
 	if allocator, ok := p.tunerManager.(TunerAllocator); ok {
-		// selectRoute owns waiting after trying every route. Waiting here
-		// would prevent an available fallback from ever being attempted.
+		// The stream manager owns waiting after every route was tried. Waiting
+		// here would prevent an available fallback from ever being attempted.
 		device, decoders, err = allocator.AcquireDevice(ctx, route.Type, channel, &routeChannel, false)
 	} else {
 		device, err = p.tunerManager.NewDeviceByType(route.Type, &routeChannel)
@@ -467,16 +466,6 @@ func (p *Pool) tryLocalRoute(ctx context.Context, channel *config.ChannelConfig,
 		device:  device,
 	}, decoders)
 	return routeSelection{route: route, channel: routeChannel, device: device, decoders: decoders, broadcast: broadcast}, nil
-}
-
-func waitForRouteRetry(ctx context.Context, channel *config.ChannelConfig) error {
-	slog.Debug("waiting for stream route", "type", channel.Type, "channel", channel.Channel)
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(100 * time.Millisecond):
-		return nil
-	}
 }
 
 type tunerUserDevice interface {

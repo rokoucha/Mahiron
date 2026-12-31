@@ -109,10 +109,7 @@ func (c *Client) CheckAvailableForRoute(ctx context.Context, channelType, channe
 	if err != nil {
 		return err
 	}
-	if user, ok := tuner.UserFromContext(ctx); ok {
-		req.Header.Set("X-Mirakurun-Priority", fmt.Sprint(user.Priority))
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doWithPriority(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -197,10 +194,7 @@ func (c *Client) probeMirakcStream(ctx, checkCtx context.Context, channelType, c
 	if err != nil {
 		return err
 	}
-	if user, ok := tuner.UserFromContext(ctx); ok {
-		req.Header.Set("X-Mirakurun-Priority", fmt.Sprint(user.Priority))
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doWithPriority(ctx, req)
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 			// The tuner is known to be busy; no answer in time keeps it so.
@@ -434,10 +428,7 @@ func (c *Client) stream(ctx context.Context, operation string, decode bool, dst 
 		query.Set("decode", "1")
 		req.URL.RawQuery = query.Encode()
 	}
-	if user, ok := tuner.UserFromContext(ctx); ok {
-		req.Header.Set("X-Mirakurun-Priority", fmt.Sprint(user.Priority))
-	}
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doWithPriority(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -490,6 +481,25 @@ func (c *Client) SetUpstreamUserPriority(ctx context.Context, user source.Upstre
 	default:
 		return fmt.Errorf("remote API status: %s", resp.Status)
 	}
+}
+
+// doWithPriority sends a bodyless request with the priority of ctx's user.
+// Mahiron and mirakc take the lowest priority, -1, but Mirakurun answers 400
+// to a negative one, so that is retried with 0, the lowest it accepts.
+func (c *Client) doWithPriority(ctx context.Context, req *http.Request) (*http.Response, error) {
+	user, ok := tuner.UserFromContext(ctx)
+	if !ok {
+		return c.httpClient.Do(req)
+	}
+	req.Header.Set("X-Mirakurun-Priority", fmt.Sprint(user.Priority))
+	resp, err := c.httpClient.Do(req)
+	if err != nil || user.Priority >= 0 || resp.StatusCode != http.StatusBadRequest {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	req = req.Clone(req.Context())
+	req.Header.Set("X-Mirakurun-Priority", "0")
+	return c.httpClient.Do(req)
 }
 
 func remoteStatusError(statusCode int, status string) error {
