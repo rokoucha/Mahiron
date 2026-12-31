@@ -120,8 +120,12 @@ func (c *Client) CheckAvailableForRoute(ctx context.Context, channelType, channe
 	switch resp.StatusCode {
 	case http.StatusOK:
 		// mirakc HEAD validates the channel without checking tuner availability.
-		if strings.HasPrefix(resp.Header.Get("Server"), "mirakc/") {
-			return c.checkAvailableFromTuners(checkCtx, channelType, channel)
+		if isMirakc(resp) {
+			err := c.checkAvailableFromTuners(checkCtx, channelType, channel)
+			if errors.Is(err, errBusyChannelUnknown) {
+				return c.probeMirakcStream(ctx, checkCtx, channelType, channel)
+			}
+			return err
 		}
 		return nil
 	case http.StatusNotFound:
@@ -156,17 +160,77 @@ func (c *Client) checkAvailableFromTuners(ctx context.Context, channelType, chan
 		return err
 	}
 	user, hasUser := tuner.UserFromContext(ctx)
+	channelUnknown := false
 	for _, item := range tuners {
 		canPreempt := hasUser && len(item.Users) > 0
 		for _, current := range item.Users {
 			canPreempt = canPreempt && user.Priority > current.Priority
 		}
-		if slices.Contains(item.Types, channelType) && item.IsAvailable && !item.IsFault &&
-			(item.IsFree || item.matchesRoute(channelType, channel) || canPreempt) {
+		if !slices.Contains(item.Types, channelType) || !item.IsAvailable || item.IsFault {
+			continue
+		}
+		if item.IsFree || item.matchesRoute(channelType, channel) || canPreempt {
 			return nil
 		}
+		channelUnknown = channelUnknown || !item.reportsChannel()
+	}
+	if channelUnknown {
+		return errBusyChannelUnknown
 	}
 	return tuner.ErrTunerUnavailable
+}
+
+// errBusyChannelUnknown is ErrTunerUnavailable for a busy tuner whose channel
+// the server does not report, so it may still be shareable.
+var errBusyChannelUnknown = fmt.Errorf("%w: busy tuner does not report its channel", tuner.ErrTunerUnavailable)
+
+func isMirakc(resp *http.Response) bool {
+	return strings.HasPrefix(resp.Header.Get("Server"), "mirakc/")
+}
+
+// probeMirakcStream opens the channel stream and closes it once mirakc has
+// answered. mirakc does not report which channel a busy tuner receives, so only
+// a stream request tells whether that tuner can be shared. checkCtx bounds the
+// probe; ctx is the caller's.
+func (c *Client) probeMirakcStream(ctx, checkCtx context.Context, channelType, channel string) error {
+	req, err := c.newRequest(checkCtx, http.MethodGet, "channels", channelType, channel, "stream")
+	if err != nil {
+		return err
+	}
+	if user, ok := tuner.UserFromContext(ctx); ok {
+		req.Header.Set("X-Mirakurun-Priority", fmt.Sprint(user.Priority))
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+			// The tuner is known to be busy; no answer in time keeps it so.
+			return tuner.ErrTunerUnavailable
+		}
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		// HEAD already found the channel; mirakc answers 404 for a busy tuner too.
+		return tuner.ErrTunerUnavailable
+	}
+	return remoteStatusError(resp.StatusCode, resp.Status)
+}
+
+// mirakcKnowsChannel reports whether mirakc has the channel, which its HEAD
+// answers without looking at tuners.
+func (c *Client) mirakcKnowsChannel(ctx context.Context, channelType, channel string) bool {
+	ctx, cancel := context.WithTimeout(ctx, c.availabilityTimeout)
+	defer cancel()
+	req, err := c.newRequest(ctx, http.MethodHead, "channels", channelType, channel, "stream")
+	if err != nil {
+		return false
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 // TunerStatuses returns the current tuner state reported by the remote server.
@@ -378,13 +442,10 @@ func (c *Client) stream(ctx context.Context, operation string, decode bool, dst 
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound && operation == remoteOperationChannelStream && strings.HasPrefix(resp.Header.Get("Server"), "mirakc/") {
+	if resp.StatusCode == http.StatusNotFound && operation == remoteOperationChannelStream && isMirakc(resp) &&
+		c.mirakcKnowsChannel(ctx, elems[1], elems[2]) {
 		// mirakc also returns 404 when a known channel has no available tuner.
-		checkCtx, cancel := context.WithTimeout(ctx, c.availabilityTimeout)
-		defer cancel()
-		if err := c.CheckAvailableForRoute(checkCtx, elems[1], elems[2]); errors.Is(err, tuner.ErrTunerUnavailable) {
-			return err
-		}
+		return tuner.ErrTunerUnavailable
 	}
 	if err := remoteStatusError(resp.StatusCode, resp.Status); err != nil {
 		return err
