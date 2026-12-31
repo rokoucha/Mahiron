@@ -1723,10 +1723,10 @@ func remoteTunersManager(t *testing.T, transport, tuners string, events bool) *M
 	t.Cleanup(func() { newRemoteClient = previous })
 	newRemoteClient = func(cfg config.RemoteConfig) *remote.Client {
 		return remote.NewClient(cfg, remote.WithHTTPClient(&http.Client{Transport: streamtest.RoundTripFunc(func(r *http.Request) (*http.Response, error) {
-			switch {
-			case r.URL.Path == "/api/tuners":
+			switch r.URL.Path {
+			case "/api/tuners":
 				return streamtest.StringResponse(http.StatusOK, tuners), nil
-			case r.URL.Path == "/api/events/stream":
+			case "/api/events/stream":
 				if !events {
 					return streamtest.StringResponse(http.StatusNotFound, ""), nil
 				}
