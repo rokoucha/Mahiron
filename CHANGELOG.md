@@ -1,5 +1,18 @@
 # Changelog
 
+## [v5.4.1](https://github.com/rokoucha/Mahiron/compare/v5.4.0...v5.4.1) - 2027-01-01
+
+- Update dependency vite to v8.4.6 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/350
+- Update dependency typescript-eslint to v8.79.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/353
+- mirakcで受信中のチャンネルを共有できず503になるのを直す by @rokoucha in https://github.com/rokoucha/Mahiron/pull/354
+- Update module github.com/sqlc-dev/sqlc to v1.32.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/351
+- 改名したチャンネルを以前の名前でも使えるようにする by @rokoucha in https://github.com/rokoucha/Mahiron/pull/355
+- 1つのチャンネルにTLVとTSの経路を混ぜられるようにする by @rokoucha in https://github.com/rokoucha/Mahiron/pull/356
+- リモートのチューナーに自分の視聴を表示する by @rokoucha in https://github.com/rokoucha/Mahiron/pull/357
+- サービスをテレビの順に並べ、番組表でBSのサブチャンネルを畳む by @rokoucha in https://github.com/rokoucha/Mahiron/pull/358
+- 番組表でサブチャンネルを違う番組の時間だけ分け、チャンネル番号を表示する by @rokoucha in https://github.com/rokoucha/Mahiron/pull/359
+- 番組表で同じ番組の時間はサブチャンネルを空にする by @rokoucha in https://github.com/rokoucha/Mahiron/pull/360
+
 ## [v5.4.0](https://github.com/rokoucha/Mahiron/compare/v5.3.4...v5.4.0) - 2026-12-26
 
 - Update dependency eslint to v10.16.0 by @renovate[bot] in https://github.com/rokoucha/Mahiron/pull/315
