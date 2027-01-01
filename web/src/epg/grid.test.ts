@@ -14,7 +14,7 @@ const program = (overrides: Partial<Program>): Program => ({
   id: 1,
   eventId: 100,
   serviceId: 10,
-  networkId: 1,
+  networkId: 32736,
   startAt: 0,
   duration: 3600,
   isFree: true,
@@ -26,7 +26,7 @@ const program = (overrides: Partial<Program>): Program => ({
 const terrestrialService = (overrides: Partial<Service>): Service => ({
   id: 1,
   serviceId: 10,
-  networkId: 1,
+  networkId: 32736,
   transportStreamId: 32736,
   name: 'svc',
   type: 1,
@@ -61,8 +61,8 @@ describe('programContentKey', () => {
   })
 
   it('prefers a shared key returned by the resolver', () => {
-    const key = programContentKey(program({}), () => 'shared:1:10:100')
-    expect(key).toBe('shared:1:10:100')
+    const key = programContentKey(program({}), () => 'shared:32736:10:100')
+    expect(key).toBe('shared:32736:10:100')
   })
 
   it('falls back to timing text when the resolver returns undefined', () => {
@@ -77,39 +77,39 @@ describe('programContentKey', () => {
 describe('makeSharedProgramKeyResolver', () => {
   it('unions programs linked by shared related items under the smallest endpoint', () => {
     const a = program({
-      networkId: 1,
+      networkId: 32736,
       serviceId: 10,
       eventId: 100,
       relatedItems: [{ type: 'shared', serviceId: 20, eventId: 200 }],
     })
-    const b = program({ networkId: 1, serviceId: 20, eventId: 200 })
+    const b = program({ networkId: 32736, serviceId: 20, eventId: 200 })
     const resolve = makeSharedProgramKeyResolver([a, b])
-    expect(resolve(a)).toBe('shared:1:10:100')
-    expect(resolve(b)).toBe('shared:1:10:100')
+    expect(resolve(a)).toBe('shared:32736:10:100')
+    expect(resolve(b)).toBe('shared:32736:10:100')
   })
 
   it('merges transitive shared links into a single canonical key', () => {
     const a = program({
-      networkId: 1,
+      networkId: 32736,
       serviceId: 30,
       eventId: 300,
       relatedItems: [{ type: 'shared', serviceId: 20, eventId: 200 }],
     })
     const b = program({
-      networkId: 1,
+      networkId: 32736,
       serviceId: 20,
       eventId: 200,
       relatedItems: [{ type: 'shared', serviceId: 10, eventId: 100 }],
     })
-    const c = program({ networkId: 1, serviceId: 10, eventId: 100 })
+    const c = program({ networkId: 32736, serviceId: 10, eventId: 100 })
     const resolve = makeSharedProgramKeyResolver([a, b, c])
-    expect(resolve(a)).toBe('shared:1:10:100')
-    expect(resolve(b)).toBe('shared:1:10:100')
-    expect(resolve(c)).toBe('shared:1:10:100')
+    expect(resolve(a)).toBe('shared:32736:10:100')
+    expect(resolve(b)).toBe('shared:32736:10:100')
+    expect(resolve(c)).toBe('shared:32736:10:100')
   })
 
   it('returns undefined for programs with no shared links', () => {
-    const a = program({ networkId: 1, serviceId: 10, eventId: 100 })
+    const a = program({ networkId: 32736, serviceId: 10, eventId: 100 })
     const resolve = makeSharedProgramKeyResolver([a])
     expect(resolve(a)).toBeUndefined()
   })

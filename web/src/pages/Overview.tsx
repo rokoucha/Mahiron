@@ -4,6 +4,7 @@ import type { DashboardState } from '../dashboard'
 import { currentGatheringChannels } from '../domain/job'
 import {
   channelLabel,
+  compareChannelTypes,
   isVisibleService,
   openServiceMetricValue,
 } from '../domain/service'
@@ -15,7 +16,7 @@ import { ErrorList } from '../ui/logs'
 import { Definition, Metric, StatusPill } from '../ui/metrics'
 
 function sortedTunerTypes(tuner: Tuner) {
-  return [...tuner.types].sort((a, b) => a.localeCompare(b))
+  return [...tuner.types].sort(compareChannelTypes)
 }
 
 function userName(user: Tuner['users'][number]) {

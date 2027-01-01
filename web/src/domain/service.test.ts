@@ -3,6 +3,7 @@ import type { Service } from '../api'
 import {
   channelKey,
   channelLabel,
+  compareChannelTypes,
   epgServiceGroupKey,
   epgServiceUnitKey,
   isStableEpgService,
@@ -32,17 +33,11 @@ describe('isVisibleService', () => {
 })
 
 describe('isTerrestrialService', () => {
-  it('is true only when remoteControlKeyId is set', () => {
-    expect(isTerrestrialService(service({ remoteControlKeyId: 5 }))).toBe(true)
-    expect(isTerrestrialService(service({}))).toBe(false)
-  })
-
-  it('is false for satellite services even when remoteControlKeyId is present', () => {
-    expect(
-      isTerrestrialService(
-        service({ networkId: 0x0004, remoteControlKeyId: 0 }),
-      ),
-    ).toBe(false)
+  it('is true only for terrestrial network IDs', () => {
+    expect(isTerrestrialService({ networkId: 0x7fe0 })).toBe(true)
+    for (const networkId of [0x0004, 0x000b, 0xfffe]) {
+      expect(isTerrestrialService({ networkId })).toBe(false)
+    }
   })
 })
 
@@ -97,16 +92,29 @@ describe('serviceKey / epgServiceUnitKey', () => {
 describe('epgServiceGroupKey', () => {
   it('groups terrestrial services by channel/network/TSID/remote-control-key', () => {
     const svc = service({
+      networkId: 32736,
       remoteControlKeyId: 5,
       transportStreamId: 32736,
       channel: { type: 'GR', channel: '27' },
     })
-    expect(epgServiceGroupKey(svc)).toBe('terrestrial:GR:27:1:32736:5')
+    expect(epgServiceGroupKey(svc)).toBe('terrestrial:5:GR:27:32736:32736')
   })
 
-  it('falls back to the unit key for non-terrestrial services', () => {
-    const svc = service({ id: 7 })
-    expect(epgServiceGroupKey(svc)).toBe(epgServiceUnitKey(svc))
+  it('groups BS services of a transport stream by blocks of ten service IDs', () => {
+    const bs = (serviceId: number, transportStreamId = 16592) =>
+      epgServiceGroupKey(
+        service({ id: serviceId, networkId: 4, serviceId, transportStreamId }),
+      )
+    expect(bs(142)).toBe(bs(141))
+    expect(bs(151)).not.toBe(bs(141))
+    expect(bs(192, 17488)).not.toBe(bs(191, 16432))
+  })
+
+  it('falls back to the unit key for other services', () => {
+    for (const networkId of [1, 0x0007, 0x000b]) {
+      const svc = service({ id: 7, networkId, transportStreamId: 1 })
+      expect(epgServiceGroupKey(svc)).toBe(epgServiceUnitKey(svc))
+    }
   })
 })
 
@@ -118,5 +126,13 @@ describe('channelKey', () => {
 
   it('builds a composite key otherwise', () => {
     expect(channelKey({ type: 'GR', channel: '27' })).toBe('channel:GR:27')
+  })
+})
+
+describe('compareChannelTypes', () => {
+  it('puts GR, BS, CS and SKY before other types', () => {
+    expect(
+      ['CATV', 'SKY', 'BS4K', 'CS', 'GR', 'BS'].sort(compareChannelTypes),
+    ).toEqual(['GR', 'BS', 'CS', 'SKY', 'BS4K', 'CATV'])
   })
 })
