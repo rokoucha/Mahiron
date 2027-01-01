@@ -26,8 +26,34 @@ func TestOpenInMemoryAppliesAtlasMigrationsIdempotently(t *testing.T) {
 	if err := database.Write.QueryRow("SELECT COUNT(*) FROM atlas_schema_revisions").Scan(&revisions); err != nil {
 		t.Fatal(err)
 	}
-	if revisions != 9 {
-		t.Fatalf("revision count = %d, want 9", revisions)
+	if revisions != 10 {
+		t.Fatalf("revision count = %d, want 10", revisions)
+	}
+}
+
+func TestMigrationClearsZeroRemoteControlKeys(t *testing.T) {
+	database, err := OpenInMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = database.Close() }()
+	if _, err := database.Write.Exec(`
+		INSERT INTO services (id, service_id, network_id, transport_stream_id, name, type, remote_control_key_id, channel_type, channel_id)
+		VALUES ('none', 101, 4, 1, '', 1, 0, 'BS', '1'), ('one', 1024, 32736, 1, '', 1, 1, 'GR', '27');
+		DELETE FROM atlas_schema_revisions WHERE version = '202701010001'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(context.Background(), database); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]sql.NullInt64{"none": {}, "one": {Int64: 1, Valid: true}} {
+		var got sql.NullInt64
+		if err := database.Write.QueryRow("SELECT remote_control_key_id FROM services WHERE id = ?", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: remote_control_key_id = %v, want %v", id, got, want)
+		}
 	}
 }
 

@@ -1,70 +1,66 @@
 package service
 
 import (
-	"github.com/21S1298001/mahiron/internal/model"
+	"slices"
 	"testing"
 
-	"github.com/21S1298001/mahiron/internal/config"
+	"github.com/21S1298001/mahiron/internal/model"
 )
 
-func TestOrderServicesUsesChannelTypeFirstSeenOrder(t *testing.T) {
-	yes := true
-	manager := NewManager(nil, config.ChannelsConfig{
-		{Type: "BS", Channel: "101"},
-		{Type: "GR", Channel: "27", IsDisabled: &yes},
-		{Type: "GR", Channel: "26"},
-		{Type: "BS", Channel: "102"},
-		{Type: "CS", Channel: "001"},
-	})
-	services := []*Service{
-		testOrderService("unknown", "SKY", 0, 10, 1, 1),
-		testOrderService("cs", "CS", 0, 10, 1, 1),
-		testOrderService("gr", "GR", 0, 10, 1, 1),
-		testOrderService("bs", "BS", 0, 10, 1, 1),
+func TestOrderServicesUsesMirakurunChannelTypeOrder(t *testing.T) {
+	var services []*Service
+	for _, channelType := range []string{"GR_B", "SKY", "CATV", "CS", "BS4K", "BS", "GR_A", "GR"} {
+		services = append(services, testOrderService(channelType, channelType, 0, 4, 1, 101))
 	}
+	assertServiceOrder(t, services, "GR", "BS", "CS", "SKY", "BS4K", "CATV", "GR_A", "GR_B")
+}
 
-	got := serviceNames(manager.orderServices(services))
-	want := []string{"bs", "gr", "cs", "unknown"}
-	if !sameStrings(got, want) {
-		t.Fatalf("ordered services = %v, want %v", got, want)
+func TestOrderServicesSortsTerrestrialByTypeKeyAndStation(t *testing.T) {
+	assertServiceOrder(t, []*Service{
+		testOrderService("no-key", "GR", 0, 0x7FE2, 0x7FE2, 0x0410),
+		testOrderService("one-seg", "GR", 1, 0x7FE0, 0x7FE0, 0x0580),
+		testOrderService("data", "GR", 1, 0x7FE0, 0x7FE0, 0x0480),
+		testOrderService("key-3-region-27", "GR", 3, 0x7E47, 0x7E47, 0x6C38),
+		testOrderService("key-3-region-24-sub", "GR", 3, 0x7E77, 0x7E77, 0x6039),
+		testOrderService("key-3-region-24", "GR", 3, 0x7E77, 0x7E77, 0x6038),
+		testOrderService("key-1", "GR", 1, 0x7FE0, 0x7FE0, 0x0400),
+	}, "key-1", "key-3-region-24", "key-3-region-24-sub", "key-3-region-27", "no-key", "data", "one-seg")
+}
+
+func TestOrderServicesSortsSatelliteByServiceID(t *testing.T) {
+	for _, networkID := range []uint16{0x0004, 0x0007, 0x000B} {
+		assertServiceOrder(t, []*Service{
+			testOrderService("211", "BS", 0, networkID, 1, 211),
+			testOrderService("141", "BS", 4, networkID, 1, 141),
+			testOrderService("101", "BS", 0, networkID, 2, 101),
+			testOrderService("181", "BS", 8, networkID, 1, 181),
+		}, "101", "141", "181", "211")
 	}
 }
 
-func TestOrderServicesSortsRemoteKeysBeforeMissingThenServiceFallbacks(t *testing.T) {
-	manager := NewManager(nil, config.ChannelsConfig{{Type: "GR", Channel: "27"}})
-	services := []*Service{
-		testOrderService("no-key-low-service", "GR", 0, 1, 1, 1),
-		testOrderService("key-three", "GR", 3, 99, 1, 1),
-		testOrderService("same-service-high-network", "GR", 2, 10, 2, 1),
-		testOrderService("same-service-low-tsid", "GR", 2, 10, 1, 1),
-		testOrderService("same-service-high-tsid-low-id", "GR", 2, 10, 1, 2),
-		testOrderService("key-one", "GR", 1, 99, 1, 1),
-		testOrderService("same-service-high-tsid-high-id", "GR", 2, 10, 1, 2),
-	}
-	services[4].Id = "100"
-	services[6].Id = "200"
+func TestOrderServicesPutsCableServicesAfterTerrestrial(t *testing.T) {
+	assertServiceOrder(t, []*Service{
+		testOrderService("cable-401", "CATV", 0, 0xFFFA, 1, 401),
+		testOrderService("cable-115", "CATV", 0, 0xFFFE, 1, 115),
+		testOrderService("terrestrial", "CATV", 11, 0x7E7F, 0x7E7F, 0x6078),
+	}, "terrestrial", "cable-115", "cable-401")
+}
 
-	got := serviceNames(manager.orderServices(services))
-	want := []string{
-		"key-one",
-		"same-service-low-tsid",
-		"same-service-high-tsid-low-id",
-		"same-service-high-tsid-high-id",
-		"same-service-high-network",
-		"key-three",
-		"no-key-low-service",
-	}
-	if !sameStrings(got, want) {
-		t.Fatalf("ordered services = %v, want %v", got, want)
-	}
+func TestOrderServicesIsDeterministicForTheSameServiceID(t *testing.T) {
+	assertServiceOrder(t, []*Service{
+		testOrderService("network-7", "CS", 0, 7, 1, 101),
+		testOrderService("network-6-stream-2-b", "CS", 0, 6, 2, 101),
+		testOrderService("network-6-stream-2-a", "CS", 0, 6, 2, 101),
+		testOrderService("network-6-stream-1", "CS", 0, 6, 1, 101),
+	}, "network-6-stream-1", "network-6-stream-2-a", "network-6-stream-2-b", "network-7")
 }
 
 // testOrderService builds a service; a remoteKey of 0 means no key.
-func testOrderService(name, channelType string, remoteKey uint8, serviceID, networkID, transportStreamID uint16) *Service {
+func testOrderService(name, channelType string, remoteKey uint8, networkID, streamID, serviceID uint16) *Service {
 	svc := &Service{
 		Id: name,
 		Service: model.Service{
-			Key:  model.ServiceKey{ServiceID: serviceID, NetworkID: networkID, StreamID: transportStreamID},
+			Key:  model.ServiceKey{NetworkID: networkID, StreamID: streamID, ServiceID: serviceID},
 			Name: name,
 		},
 		ChannelType: channelType,
@@ -75,22 +71,13 @@ func testOrderService(name, channelType string, remoteKey uint8, serviceID, netw
 	return svc
 }
 
-func serviceNames(services []*Service) []string {
-	names := make([]string, len(services))
-	for i, service := range services {
-		names[i] = service.Name
+func assertServiceOrder(t *testing.T, services []*Service, want ...string) {
+	t.Helper()
+	var got []string
+	for _, service := range orderServices(services) {
+		got = append(got, service.Name)
 	}
-	return names
-}
-
-func sameStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
+	if !slices.Equal(got, want) {
+		t.Errorf("ordered services = %v, want %v", got, want)
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

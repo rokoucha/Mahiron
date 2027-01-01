@@ -146,14 +146,18 @@ func TestScanServiceModelFromAPI(t *testing.T) {
 		t.Fatalf("remoteControlKey = %#v", got.RemoteControlKey)
 	}
 
-	// A logo ID without logo data does not count, and absent EIT flags
-	// default to true.
+	// A logo ID without logo data does not count, a remote control key of 0
+	// means none, and absent EIT flags default to true.
 	bare := apigen.Service{ServiceId: 101, NetworkId: 4, Name: "bare", Type: 1}
 	bare.LogoId = apigen.NewOptInt(13)
+	bare.RemoteControlKeyId = apigen.NewOptInt(0)
 	bare.HasLogoData = apigen.NewOptBool(false)
 	got = ScanServiceModelFromAPI(&bare)
 	if got.Logo != nil {
 		t.Fatalf("logo = %#v", got.Logo)
+	}
+	if got.RemoteControlKey != nil {
+		t.Fatalf("remoteControlKey = %d, want nil", *got.RemoteControlKey)
 	}
 	if !got.EITSchedule || !got.EITPresentFollow {
 		t.Fatalf("EIT flags = %v/%v, want true/true", got.EITSchedule, got.EITPresentFollow)

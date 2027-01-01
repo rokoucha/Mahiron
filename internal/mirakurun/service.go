@@ -108,7 +108,8 @@ func ScanServiceModelFromAPI(svc *apigen.Service) model.Service {
 	} else {
 		out.EITPresentFollow = true
 	}
-	if remoteControlKeyID, ok := svc.RemoteControlKeyId.Get(); ok {
+	// A service without a remote control key is written with 0.
+	if remoteControlKeyID := svc.RemoteControlKeyId.Or(0); remoteControlKeyID != 0 {
 		v := uint8(remoteControlKeyID)
 		out.RemoteControlKey = &v
 	}
