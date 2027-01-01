@@ -125,7 +125,7 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
                     key={column.key}
                     style={{ left: index * serviceWidth, width: serviceWidth }}
                   >
-                    {epgBlocks[index].map(({ key, program, span }) => {
+                    {epgBlocks[index].map(({ key, program }) => {
                       const visibleStart = Math.max(
                         program.startAt,
                         windowStart,
@@ -151,17 +151,12 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
                             isTight ? 'tight' : '',
                             isCompact ? 'compact' : '',
                             isMicro ? 'micro' : '',
-                            span > 1 ? 'shared' : '',
                             column.isSubchannel ? 'subchannel' : '',
                           ]
                             .filter(Boolean)
                             .join(' ')}
                           key={key}
-                          style={{
-                            top,
-                            height,
-                            ...(span > 1 && { width: span * serviceWidth - 1 }),
-                          }}
+                          style={{ top, height }}
                           onClick={() => setSelected(program)}
                           type="button"
                         >

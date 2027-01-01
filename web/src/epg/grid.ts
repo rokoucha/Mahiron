@@ -18,8 +18,6 @@ export type EpgProgramBlock = {
   key: string
   program: Program
   service: Service
-  // How many adjacent columns of the station show this same program.
-  span: number
 }
 
 const sharedProgramResolverCache = new WeakMap<
@@ -105,32 +103,30 @@ export function makeEpgColumns(
   return columns
 }
 
-// Returns the blocks each column draws. A program a subchannel shares with the
-// column before it is drawn once across both, so a subchannel only stands out
-// while it broadcasts something else.
+// Returns the blocks each column draws. A subchannel leaves out the programs
+// an earlier column of its station shows at the same time, so its column stays
+// empty until it broadcasts something else.
 export function makeEpgProgramBlocks(
   columns: EpgColumn[],
   programsByService: Map<string, Program[]>,
 ): EpgProgramBlock[][] {
-  let previous = new Map<string, EpgProgramBlock>()
+  let shown = new Set<string>()
   return columns.map((column) => {
-    const blocks = makeColumnBlocks(column, programsByService)
-    const own: EpgProgramBlock[] = []
-    for (const [contentKey, block] of blocks) {
-      const shared = column.isSubchannel ? previous.get(contentKey) : undefined
-      if (
-        shared &&
-        shared.program.startAt === block.program.startAt &&
-        shared.program.duration === block.program.duration
-      ) {
-        shared.span++
-        blocks.set(contentKey, shared)
-      } else {
-        own.push(block)
-      }
+    if (!column.isSubchannel) shown = new Set()
+    const blocks: EpgProgramBlock[] = []
+    for (const [contentKey, block] of makeColumnBlocks(
+      column,
+      programsByService,
+    )) {
+      const { startAt, duration } = block.program
+      const key = `${contentKey}@${startAt}+${duration}`
+      if (shown.has(key)) continue
+      // A folded service without a complete guide does not count as shown,
+      // just as it does not keep makeEpgColumns from splitting a subchannel.
+      if (isStableEpgService(block.service)) shown.add(key)
+      blocks.push(block)
     }
-    previous = blocks
-    return own.sort(
+    return blocks.sort(
       (a, b) =>
         a.program.startAt - b.program.startAt || a.program.id - b.program.id,
     )
@@ -153,7 +149,6 @@ function makeColumnBlocks(
           key: `${service.id}:${program.id}`,
           program,
           service,
-          span: 1,
         })
       }
     }

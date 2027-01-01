@@ -192,42 +192,33 @@ describe('makeEpgProgramBlocks', () => {
     expect(blocks.map((block) => block.key)).toEqual(['1:1', '1:3'])
   })
 
-  it('draws programs shared with a subchannel once across both columns', () => {
+  it('leaves a subchannel empty while it shares a program of its station', () => {
     const main = terrestrialService({ id: 1, serviceId: 10 })
     const sub = terrestrialService({ id: 2, serviceId: 11 })
-    const other = terrestrialService({ id: 3, serviceId: 20, networkId: 32737 })
-    const both = (serviceId: number, id: number) =>
-      program({ id, serviceId, eventId: id, startAt: 0, name: 'both' })
+    const sub2 = terrestrialService({ id: 3, serviceId: 12 })
+    const other = terrestrialService({ id: 4, serviceId: 20, networkId: 32737 })
+    const at = (id: number, serviceId: number, startAt: number, name: string) =>
+      program({ id, serviceId, eventId: id, startAt, name })
     const map = byService(
-      [main, [both(10, 1), program({ id: 2, startAt: 3600, name: 'main' })]],
+      [main, [at(1, 10, 0, 'all'), at(2, 10, 3600, 'main')]],
+      [sub, [at(3, 11, 0, 'all'), at(4, 11, 3600, 'sub')]],
+      // Shares the program of a column that is not next to it, too.
       [
-        sub,
-        [
-          both(11, 3),
-          program({ id: 4, serviceId: 11, startAt: 3600, name: 'sub' }),
-        ],
+        sub2,
+        [at(5, 12, 0, 'all'), at(6, 12, 3600, 'main'), at(7, 12, 7200, 'sub2')],
       ],
-      [other, [{ ...both(20, 5), networkId: 32737 }]],
+      [other, [{ ...at(8, 20, 0, 'all'), networkId: 32737 }]],
     )
     const blocks = makeEpgProgramBlocks(
-      makeEpgColumns([main, sub, other], map),
+      makeEpgColumns([main, sub, sub2, other], map),
       map,
     )
     expect(
-      blocks.map((column) =>
-        column.map(({ program, span }) => [program.id, span]),
-      ),
-    ).toEqual([
-      [
-        [1, 2],
-        [2, 1],
-      ],
-      [[4, 1]],
-      [[5, 1]],
-    ])
+      blocks.map((column) => column.map((block) => block.program.id)),
+    ).toEqual([[1, 2], [4], [7], [8]])
   })
 
-  it('keeps a shared program apart while its times differ', () => {
+  it('keeps a shared program whose times differ', () => {
     const main = terrestrialService({ id: 1, serviceId: 10 })
     const sub = terrestrialService({ id: 2, serviceId: 11 })
     const map = byService(
@@ -249,5 +240,25 @@ describe('makeEpgProgramBlocks', () => {
     expect(
       blocks.map((column) => column.map((block) => block.program.id)),
     ).toEqual([[1], [2, 3]])
+  })
+
+  it('does not empty a subchannel for a folded service without a guide', () => {
+    const main = terrestrialService({ id: 1, serviceId: 10 })
+    const unready = terrestrialService({
+      id: 2,
+      serviceId: 11,
+      epgReady: false,
+    })
+    const sub = terrestrialService({ id: 3, serviceId: 12 })
+    const map = byService(
+      [main, [program({ id: 1, name: 'main' })]],
+      [unready, [program({ id: 2, serviceId: 11, eventId: 2, name: 'sub' })]],
+      [sub, [program({ id: 3, serviceId: 12, eventId: 3, name: 'sub' })]],
+    )
+    const blocks = makeEpgProgramBlocks(
+      makeEpgColumns([main, unready, sub], map),
+      map,
+    )
+    expect(blocks[1].map((block) => block.program.id)).toEqual([3])
   })
 })
