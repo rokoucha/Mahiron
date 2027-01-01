@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/21S1298001/mahiron/internal/config"
+	"github.com/21S1298001/mahiron/internal/isdb"
 	"github.com/21S1298001/mahiron/internal/model"
 	"github.com/21S1298001/mahiron/internal/observability"
 	"github.com/21S1298001/mahiron/internal/program"
@@ -87,10 +88,6 @@ func (h *Handler) IptvPlaylistGet(ctx context.Context) (apigen.IptvPlaylistGetRe
 		if channel := h.serviceManager.GetChannel(svc.ChannelType, svc.ChannelId); channel != nil && channel.Name != "" {
 			channelName = channel.Name
 		}
-		chno := guideID
-		if svc.RemoteControlKey != nil {
-			chno = strconv.Itoa(int(*svc.RemoteControlKey))
-		}
 		fmt.Fprintf(
 			&b,
 			"#EXTINF:-1 tvg-id=\"%s\" tvg-name=\"%s\" channel-id=\"%s\" group-title=\"%s\" tvg-chno=\"%s\",%s\n",
@@ -98,7 +95,7 @@ func (h *Handler) IptvPlaylistGet(ctx context.Context) (apigen.IptvPlaylistGetRe
 			m3uAttrEscape(svc.Name),
 			m3uAttrEscape(guideID),
 			m3uAttrEscape(channelName),
-			m3uAttrEscape(chno),
+			m3uAttrEscape(iptvChannelNumber(svc)),
 			m3uTextEscape(svc.Name),
 		)
 		fmt.Fprintf(&b, "%s\n", h.iptvServiceStreamURL(baseURL, svc))
@@ -135,6 +132,15 @@ func iptvBaseURL(ctx context.Context) string {
 
 func iptvGuideID(svc *service.Service) string {
 	return strconv.FormatInt(svc.ItemId(), 10)
+}
+
+// iptvChannelNumber returns the number clients sort channels by. Satellite
+// remote control keys are left out: they would mix with the terrestrial ones.
+func iptvChannelNumber(svc *service.Service) string {
+	if svc.RemoteControlKey != nil && isdb.IsTerrestrialNetworkID(svc.Key.NetworkID) {
+		return strconv.Itoa(int(*svc.RemoteControlKey))
+	}
+	return iptvGuideID(svc)
 }
 
 // iptvServiceStreamURL asks for TS when the channel also has another format,

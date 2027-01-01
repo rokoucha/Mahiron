@@ -47,7 +47,7 @@ func (s *Manager) GetServices(ctx context.Context) ([]*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.orderServices(services), nil
+	return orderServices(services), nil
 }
 
 func (s *Manager) SetEPGAttempt(ctx context.Context, networkID, serviceID uint16, attemptedAt int64, lastError string) error {
@@ -158,7 +158,7 @@ func (s *Manager) GetServicesByChannel(ctx context.Context, channelType string, 
 	if err != nil {
 		return nil, err
 	}
-	return s.orderServices(services), nil
+	return orderServices(services), nil
 }
 
 // GetServicesGroupedByChannel fetches every service in a single query and
@@ -175,7 +175,7 @@ func (s *Manager) GetServicesGroupedByChannel(ctx context.Context) (map[ChannelK
 		grouped[key] = append(grouped[key], svc)
 	}
 	for key, list := range grouped {
-		grouped[key] = s.orderServices(list)
+		grouped[key] = orderServices(list)
 	}
 	return grouped, nil
 }

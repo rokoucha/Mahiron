@@ -163,6 +163,12 @@ func ClassifyOriginalNetworkID(onid uint16) NetworkClass {
 	}
 }
 
+// IsTerrestrialNetworkID identifies the network identifiers ARIB TR-B14
+// assigns to digital terrestrial television, including the second TS flag.
+func IsTerrestrialNetworkID(networkID uint16) bool {
+	return networkID >= 0x7800 && networkID <= 0x7FEF
+}
+
 // IsSatelliteOriginalNetworkID identifies legacy BS/CS networks that use
 // all-receivers common data. It does not imply network-wide EIT coverage.
 func IsSatelliteOriginalNetworkID(onid uint16) bool {

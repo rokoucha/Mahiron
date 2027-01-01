@@ -252,26 +252,26 @@ func TestServiceListEndpointsReturnServerOrder(t *testing.T) {
 	store := service.NewSQLiteStore(database)
 	if err := store.ReplaceChannelServices(ctx, "GR", "27", []*service.Service{
 		{
-			Id: "0000100103",
+			Id: "3273601040",
 			Service: model.Service{
-				Key:              model.ServiceKey{ServiceID: 103, NetworkID: 1, StreamID: 1},
+				Key:              model.ServiceKey{ServiceID: 1040, NetworkID: 32736, StreamID: 32736},
 				Name:             "GR 3",
 				Type:             1,
 				RemoteControlKey: new(uint8(3)),
 			},
 		},
 		{
-			Id: "0000100101",
+			Id: "3273601048",
 			Service: model.Service{
-				Key:  model.ServiceKey{ServiceID: 101, NetworkID: 1, StreamID: 1},
+				Key:  model.ServiceKey{ServiceID: 1048, NetworkID: 32736, StreamID: 32736},
 				Name: "GR no key",
 				Type: 1,
 			},
 		},
 		{
-			Id: "0000100102",
+			Id: "3273601032",
 			Service: model.Service{
-				Key:              model.ServiceKey{ServiceID: 102, NetworkID: 1, StreamID: 1},
+				Key:              model.ServiceKey{ServiceID: 1032, NetworkID: 32736, StreamID: 32736},
 				Name:             "GR 1",
 				Type:             1,
 				RemoteControlKey: new(uint8(1)),
@@ -282,9 +282,9 @@ func TestServiceListEndpointsReturnServerOrder(t *testing.T) {
 	}
 	if err := store.ReplaceChannelServices(ctx, "BS", "101", []*service.Service{
 		{
-			Id: "0000200201",
+			Id: "0000400201",
 			Service: model.Service{
-				Key:  model.ServiceKey{ServiceID: 201, NetworkID: 2, StreamID: 1},
+				Key:  model.ServiceKey{ServiceID: 201, NetworkID: 4, StreamID: 1},
 				Name: "BS",
 				Type: 1,
 			},
@@ -308,7 +308,7 @@ func TestServiceListEndpointsReturnServerOrder(t *testing.T) {
 	if !ok {
 		t.Fatalf("response type = %T, want *GetServicesOKApplicationJSON", res)
 	}
-	if got, want := apiServiceNames(*services), []string{"BS", "GR 1", "GR 3", "GR no key"}; !reflect.DeepEqual(got, want) {
+	if got, want := apiServiceNames(*services), []string{"GR 1", "GR 3", "GR no key", "BS"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("services = %v, want %v", got, want)
 	}
 

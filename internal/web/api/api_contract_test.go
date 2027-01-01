@@ -733,11 +733,11 @@ func TestMirakurunOutputsShareOneFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 		body := string(raw)
-		// A service without a remote control key falls back to the guide ID for tvg-chno.
+		// Only terrestrial networks use the remote control key for tvg-chno.
 		for _, want := range []string{
 			`tvg-id="100101"`,
 			`tvg-name="NHK \"総合\""`,
-			`tvg-chno="1"`,
+			`tvg-chno="100101"`,
 			`tvg-chno="200102"`,
 			`group-title="Terrestrial"`,
 			`group-title="Satellite"`,

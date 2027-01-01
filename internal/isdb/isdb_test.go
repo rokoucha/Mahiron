@@ -90,3 +90,14 @@ func TestClassifyOriginalNetworkID(t *testing.T) {
 		t.Fatal("advanced networks must not match the satellite predicate")
 	}
 }
+
+func TestIsTerrestrialNetworkID(t *testing.T) {
+	for networkID, want := range map[uint16]bool{
+		0x77FF: false, 0x7800: true, 0x7FE0: true, 0x7FEF: true, 0x7FF0: false,
+		0x0004: false, 0x000B: false, 0xFFFE: false,
+	} {
+		if got := IsTerrestrialNetworkID(networkID); got != want {
+			t.Errorf("IsTerrestrialNetworkID(%#04x) = %v, want %v", networkID, got, want)
+		}
+	}
+}

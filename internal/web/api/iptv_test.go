@@ -31,9 +31,9 @@ func testIPTVHandler(t *testing.T) *Handler {
 	serviceStore := service.NewSQLiteStore(database)
 	services := []*service.Service{
 		{
-			Id: "0000100101",
+			Id: "3273601024",
 			Service: model.Service{
-				Key:              model.ServiceKey{ServiceID: 101, NetworkID: 1, StreamID: 10},
+				Key:              model.ServiceKey{ServiceID: 1024, NetworkID: 32736, StreamID: 10},
 				Name:             "NHK & News",
 				Type:             1,
 				RemoteControlKey: new(uint8(3)),
@@ -42,9 +42,9 @@ func testIPTVHandler(t *testing.T) *Handler {
 			ChannelId:   "27",
 		},
 		{
-			Id: "0000200102",
+			Id: "0000400102",
 			Service: model.Service{
-				Key:              model.ServiceKey{ServiceID: 102, NetworkID: 2, StreamID: 20},
+				Key:              model.ServiceKey{ServiceID: 102, NetworkID: 4, StreamID: 20},
 				Name:             "BS Service",
 				Type:             1,
 				RemoteControlKey: new(uint8(4)),
@@ -62,7 +62,7 @@ func testIPTVHandler(t *testing.T) *Handler {
 
 	programManager := program.NewManager(program.NewSQLiteStore(database))
 	if err := programManager.UpsertPrograms(ctx, []*program.Program{
-		{ID: program.ProgramID(1, 101, 501), Event: model.Event{Key: model.ServiceKey{ServiceID: 101, NetworkID: 1}, EventID: 501, StartAt: testPtr[int64](time.Date(2026, 6, 21, 12, 30, 0, 0, time.Local).UnixMilli()), DurationMS: testPtr[int](int((30 * time.Minute).Milliseconds())), Name: `Morning "News" & Weather`, Description: "Headlines <and> forecast", Genres: []model.Genre{{Lv1: 0, Lv2: 1}}}},
+		{ID: program.ProgramID(32736, 1024, 501), Event: model.Event{Key: model.ServiceKey{ServiceID: 1024, NetworkID: 32736}, EventID: 501, StartAt: testPtr[int64](time.Date(2026, 6, 21, 12, 30, 0, 0, time.Local).UnixMilli()), DurationMS: testPtr[int](int((30 * time.Minute).Milliseconds())), Name: `Morning "News" & Weather`, Description: "Headlines <and> forecast", Genres: []model.Genre{{Lv1: 0, Lv2: 1}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -137,13 +137,13 @@ func TestIPTVLineupReturnsServiceStreams(t *testing.T) {
 	if got, want := len(*lineup), 2; got != want {
 		t.Fatalf("lineup length = %d, want %d", got, want)
 	}
-	if got, want := (*lineup)[0].GuideNumber, "100101"; got != want {
+	if got, want := (*lineup)[0].GuideNumber, "3273601024"; got != want {
 		t.Fatalf("GuideNumber = %q, want %q", got, want)
 	}
 	if got, want := (*lineup)[0].GuideName, "NHK & News"; got != want {
 		t.Fatalf("GuideName = %q, want %q", got, want)
 	}
-	if got, want := (*lineup)[0].URL, "http://localhost:40772/api/services/100101/stream?decode=1"; got != want {
+	if got, want := (*lineup)[0].URL, "http://localhost:40772/api/services/3273601024/stream?decode=1"; got != want {
 		t.Fatalf("URL = %q, want %q", got, want)
 	}
 }
@@ -186,12 +186,14 @@ func TestIPTVPlaylist(t *testing.T) {
 	playlist := string(data)
 	for _, want := range []string{
 		`#EXTM3U x-tvg-url="http://localhost:40772/api/iptv/xmltv"`,
-		`tvg-id="100101"`,
+		`tvg-id="3273601024"`,
 		`tvg-name="NHK & News"`,
-		`channel-id="100101"`,
+		`channel-id="3273601024"`,
 		`group-title="Terrestrial"`,
 		`tvg-chno="3"`,
-		`http://localhost:40772/api/services/100101/stream?decode=1`,
+		// The satellite remote control key is not used.
+		`tvg-chno="400102"`,
+		`http://localhost:40772/api/services/3273601024/stream?decode=1`,
 	} {
 		if !strings.Contains(playlist, want) {
 			t.Fatalf("playlist missing %q:\n%s", want, playlist)
@@ -219,9 +221,9 @@ func TestIPTVXMLTV(t *testing.T) {
 	stop := time.Date(2026, 6, 21, 13, 0, 0, 0, time.Local).Format("20060102150405 -0700")
 	for _, want := range []string{
 		`<tv source-info-name="mahiron">`,
-		`<channel id="100101">`,
+		`<channel id="3273601024">`,
 		`<display-name>NHK &amp; News</display-name>`,
-		`<programme start="` + start + `" stop="` + stop + `" channel="100101">`,
+		`<programme start="` + start + `" stop="` + stop + `" channel="3273601024">`,
 		`<title>Morning &#34;News&#34; &amp; Weather</title>`,
 		`<desc>Headlines &lt;and&gt; forecast</desc>`,
 		`<category>0/1</category>`,
