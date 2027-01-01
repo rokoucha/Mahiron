@@ -9,6 +9,7 @@ import {
   isStableEpgService,
   isTerrestrialService,
   isVisibleService,
+  serviceChannelLabel,
   serviceKey,
 } from './service'
 
@@ -62,6 +63,46 @@ describe('channelLabel', () => {
   it('returns - when either is missing', () => {
     expect(channelLabel(undefined, '27')).toBe('-')
     expect(channelLabel('GR', undefined)).toBe('-')
+  })
+})
+
+describe('serviceChannelLabel', () => {
+  it('shows the remote control key of terrestrial services', () => {
+    const svc = service({
+      networkId: 0x7fe0,
+      serviceId: 1024,
+      channel: { type: 'GR', channel: '27' },
+    })
+    expect(serviceChannelLabel({ ...svc, remoteControlKeyId: 1 })).toBe(
+      'GR 1 27',
+    )
+    expect(serviceChannelLabel({ ...svc, remoteControlKeyId: 0 })).toBe('GR 27')
+  })
+
+  it('shows the three-digit service ID of other services', () => {
+    expect(
+      serviceChannelLabel(
+        service({
+          networkId: 0x000b,
+          serviceId: 141,
+          remoteControlKeyId: 4,
+          channel: { type: 'BS4K', channel: '45170' },
+        }),
+      ),
+    ).toBe('BS4K 141 45170')
+    expect(
+      serviceChannelLabel(
+        service({
+          networkId: 6,
+          serviceId: 55,
+          channel: { type: 'CS', channel: 'CS8' },
+        }),
+      ),
+    ).toBe('CS 055 CS8')
+  })
+
+  it('falls back to the network and service IDs without a channel', () => {
+    expect(serviceChannelLabel(service({ networkId: 4 }))).toBe('4/10')
   })
 })
 

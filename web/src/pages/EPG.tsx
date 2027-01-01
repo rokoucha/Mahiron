@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Program } from '../api'
 import type { DashboardState } from '../dashboard'
 import { programGenreClass } from '../domain/program'
-import { isVisibleService } from '../domain/service'
+import { isVisibleService, serviceChannelLabel } from '../domain/service'
 import { makeEpgColumns, makeEpgProgramBlocks } from '../epg/grid'
 import {
   floorHour,
@@ -40,8 +40,8 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
     const grouped = new Map<string, Program[]>()
     for (const program of programs.data ?? []) {
       if (
-        program.startAt + program.duration < windowStart ||
-        program.startAt > windowEnd
+        program.startAt + program.duration <= windowStart ||
+        program.startAt >= windowEnd
       )
         continue
       const key = `${program.networkId}:${program.serviceId}`
@@ -55,6 +55,10 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
   const epgColumns = useMemo(
     () => makeEpgColumns(visibleServices, programsByService),
     [visibleServices, programsByService],
+  )
+  const epgBlocks = useMemo(
+    () => makeEpgProgramBlocks(epgColumns, programsByService),
+    [epgColumns, programsByService],
   )
   const timelineWidth = epgColumns.length * serviceWidth
 
@@ -75,11 +79,7 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
                   <Logo service={column.primaryService} />
                   <div>
                     <strong>{column.primaryService.name}</strong>
-                    <span>
-                      {column.primaryService.channel
-                        ? `${column.primaryService.channel.type} ${column.primaryService.channel.channel}`
-                        : `${column.primaryService.networkId}/${column.primaryService.serviceId}`}
-                    </span>
+                    <span>{serviceChannelLabel(column.primaryService)}</span>
                   </div>
                 </div>
               ))}
@@ -119,17 +119,13 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
                 style={{ top: ((now - windowStart) / 60000) * pxPerMinute }}
               />
               {epgColumns.map((column, index) => {
-                const columnPrograms = makeEpgProgramBlocks(
-                  column,
-                  programsByService,
-                )
                 return (
                   <div
                     className="program-lane"
                     key={column.key}
                     style={{ left: index * serviceWidth, width: serviceWidth }}
                   >
-                    {columnPrograms.map(({ key, program }) => {
+                    {epgBlocks[index].map(({ key, program, span }) => {
                       const visibleStart = Math.max(
                         program.startAt,
                         windowStart,
@@ -155,12 +151,17 @@ export default function EPG({ dashboard }: { dashboard: DashboardState }) {
                             isTight ? 'tight' : '',
                             isCompact ? 'compact' : '',
                             isMicro ? 'micro' : '',
+                            span > 1 ? 'shared' : '',
                             column.isSubchannel ? 'subchannel' : '',
                           ]
                             .filter(Boolean)
                             .join(' ')}
                           key={key}
-                          style={{ top, height }}
+                          style={{
+                            top,
+                            height,
+                            ...(span > 1 && { width: span * serviceWidth - 1 }),
+                          }}
                           onClick={() => setSelected(program)}
                           type="button"
                         >

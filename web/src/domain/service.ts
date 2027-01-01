@@ -36,6 +36,19 @@ export function channelLabel(type?: string, channel?: string) {
   return type && channel ? `${type} ${channel}` : '-'
 }
 
+// Names a service as "<type> <channel number> <channel>". The number is the
+// remote control key for terrestrial services and the three-digit service ID
+// for the others.
+export function serviceChannelLabel(service: Service) {
+  if (!service.channel) return `${service.networkId}/${service.serviceId}`
+  const number = isTerrestrialService(service)
+    ? service.remoteControlKeyId
+    : String(service.serviceId).padStart(3, '0')
+  return [service.channel.type, number, service.channel.channel]
+    .filter(Boolean)
+    .join(' ')
+}
+
 export function serviceKey(service: Pick<Service, 'networkId' | 'serviceId'>) {
   return `service:${service.networkId}:${service.serviceId}`
 }

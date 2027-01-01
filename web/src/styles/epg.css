@@ -250,6 +250,11 @@
   box-shadow: inset 3px 0 0 rgb(66 114 154 / 35%);
 }
 
+/* Spans the lanes of the station's subchannels, which come later. */
+.program-block.shared {
+  z-index: 1;
+}
+
 .program-block:hover {
   z-index: 3;
   border-color: #458f88;
