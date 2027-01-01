@@ -7,6 +7,7 @@ import {
   compareChannelTypes,
   isVisibleService,
   openServiceMetricValue,
+  serviceChannelLabel,
 } from '../domain/service'
 import { openServiceMap, openServiceUsers } from '../domain/tuner'
 import { formatNumber } from '../format/common'
@@ -182,11 +183,7 @@ export default function Overview({ dashboard }: { dashboard: DashboardState }) {
                 <Logo service={service} />
                 <div className="overview-service-main">
                   <strong>{service.name}</strong>
-                  <span>
-                    {service.channel
-                      ? `${service.channel.type} ${service.channel.channel}`
-                      : `${service.networkId}/${service.serviceId}`}
-                  </span>
+                  <span>{serviceChannelLabel(service)}</span>
                 </div>
                 <span
                   className={`service-epg ${service.epgReady ? 'ready' : ''}`}

@@ -7,6 +7,7 @@ import {
   programGenreLabels,
   programStatus,
 } from '../domain/program'
+import { serviceChannelLabel } from '../domain/service'
 import { Definition } from '../ui/metrics'
 
 export function ProgramModal({
@@ -98,11 +99,7 @@ export function ProgramModal({
             <Definition label="サービス" value={service?.name ?? '-'} />
             <Definition
               label="チャンネル"
-              value={
-                service?.channel
-                  ? `${service.channel.type} ${service.channel.channel}`
-                  : '-'
-              }
+              value={service ? serviceChannelLabel(service) : '-'}
             />
             <Definition
               label="無料放送"

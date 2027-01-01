@@ -18,6 +18,8 @@ export type EpgProgramBlock = {
   key: string
   program: Program
   service: Service
+  // How many adjacent columns of the station show this same program.
+  span: number
 }
 
 const sharedProgramResolverCache = new WeakMap<
@@ -103,36 +105,60 @@ export function makeEpgColumns(
   return columns
 }
 
+// Returns the blocks each column draws. A program a subchannel shares with the
+// column before it is drawn once across both, so a subchannel only stands out
+// while it broadcasts something else.
 export function makeEpgProgramBlocks(
+  columns: EpgColumn[],
+  programsByService: Map<string, Program[]>,
+): EpgProgramBlock[][] {
+  let previous = new Map<string, EpgProgramBlock>()
+  return columns.map((column) => {
+    const blocks = makeColumnBlocks(column, programsByService)
+    const own: EpgProgramBlock[] = []
+    for (const [contentKey, block] of blocks) {
+      const shared = column.isSubchannel ? previous.get(contentKey) : undefined
+      if (
+        shared &&
+        shared.program.startAt === block.program.startAt &&
+        shared.program.duration === block.program.duration
+      ) {
+        shared.span++
+        blocks.set(contentKey, shared)
+      } else {
+        own.push(block)
+      }
+    }
+    previous = blocks
+    return own.sort(
+      (a, b) =>
+        a.program.startAt - b.program.startAt || a.program.id - b.program.id,
+    )
+  })
+}
+
+function makeColumnBlocks(
   column: EpgColumn,
   programsByService: Map<string, Program[]>,
-): EpgProgramBlock[] {
-  const uniquePrograms = new Map<
-    string,
-    { program: Program; service: Service }
-  >()
+) {
+  const blocks = new Map<string, EpgProgramBlock>()
   const resolveSharedProgramKey = sharedProgramKeyResolverFor(programsByService)
   for (const service of column.services) {
     const programs =
       programsByService.get(`${service.networkId}:${service.serviceId}`) ?? []
     for (const program of programs) {
-      const key = programContentKey(program, resolveSharedProgramKey)
-      if (!uniquePrograms.has(key)) {
-        uniquePrograms.set(key, { program, service })
+      const contentKey = programContentKey(program, resolveSharedProgramKey)
+      if (!blocks.has(contentKey)) {
+        blocks.set(contentKey, {
+          key: `${service.id}:${program.id}`,
+          program,
+          service,
+          span: 1,
+        })
       }
     }
   }
-
-  return [...uniquePrograms.values()]
-    .sort(
-      (a, b) =>
-        a.program.startAt - b.program.startAt || a.program.id - b.program.id,
-    )
-    .map(({ program, service }) => ({
-      key: `${service.id}:${program.id}`,
-      program,
-      service,
-    }))
+  return blocks
 }
 
 export function programContentKey(

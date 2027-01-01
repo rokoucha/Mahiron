@@ -187,9 +187,67 @@ describe('makeEpgProgramBlocks', () => {
         program({ id: 2, serviceId: 10, eventId: 2, startAt: 100, name: 'a' }),
       ],
     ])
-    const column = makeEpgColumns([service], map)[0]
-    const blocks = makeEpgProgramBlocks(column, map)
+    const [blocks] = makeEpgProgramBlocks(makeEpgColumns([service], map), map)
     expect(blocks.map((block) => block.program.id)).toEqual([1, 3])
     expect(blocks.map((block) => block.key)).toEqual(['1:1', '1:3'])
+  })
+
+  it('draws programs shared with a subchannel once across both columns', () => {
+    const main = terrestrialService({ id: 1, serviceId: 10 })
+    const sub = terrestrialService({ id: 2, serviceId: 11 })
+    const other = terrestrialService({ id: 3, serviceId: 20, networkId: 32737 })
+    const both = (serviceId: number, id: number) =>
+      program({ id, serviceId, eventId: id, startAt: 0, name: 'both' })
+    const map = byService(
+      [main, [both(10, 1), program({ id: 2, startAt: 3600, name: 'main' })]],
+      [
+        sub,
+        [
+          both(11, 3),
+          program({ id: 4, serviceId: 11, startAt: 3600, name: 'sub' }),
+        ],
+      ],
+      [other, [{ ...both(20, 5), networkId: 32737 }]],
+    )
+    const blocks = makeEpgProgramBlocks(
+      makeEpgColumns([main, sub, other], map),
+      map,
+    )
+    expect(
+      blocks.map((column) =>
+        column.map(({ program, span }) => [program.id, span]),
+      ),
+    ).toEqual([
+      [
+        [1, 2],
+        [2, 1],
+      ],
+      [[4, 1]],
+      [[5, 1]],
+    ])
+  })
+
+  it('keeps a shared program apart while its times differ', () => {
+    const main = terrestrialService({ id: 1, serviceId: 10 })
+    const sub = terrestrialService({ id: 2, serviceId: 11 })
+    const map = byService(
+      [main, [program({ id: 1, eventId: 1, duration: 7200 })]],
+      [
+        sub,
+        [
+          program({
+            id: 2,
+            serviceId: 11,
+            eventId: 1,
+            relatedItems: [{ type: 'shared', serviceId: 10, eventId: 1 }],
+          }),
+          program({ id: 3, serviceId: 11, eventId: 3, startAt: 3600 }),
+        ],
+      ],
+    )
+    const blocks = makeEpgProgramBlocks(makeEpgColumns([main, sub], map), map)
+    expect(
+      blocks.map((column) => column.map((block) => block.program.id)),
+    ).toEqual([[1], [2, 3]])
   })
 })
